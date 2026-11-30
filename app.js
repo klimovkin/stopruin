@@ -1044,7 +1044,7 @@ function renderGames() {
       <div class="kpi ${d != null && d > 7 ? "bad" : ""}"><b>${d == null ? "—" : d.toFixed(1)}</b><span>смертей</span></div>
     </div>
     ${on("s_repeat") && rep.length ? `<div class="prob"><h3>Повторяется</h3>${rep.map(([id, c]) => `<p>${esc(PROBLEMS[id].t)} — в ${c} из ${last.length} игр</p>`).join("")}</div>` : ""}`);
-  $("games").innerHTML = g.map(x => `<button type="button" class="item" data-mid="${x.match_id}">${heroImg(x.hero)}<div><b>${esc(heroName(x.hero))}</b><small class="num">${metaLine(x, true)}</small></div><span class="lr">${on("grade") ? gradeHTML(gradeOf(x.rep)) : ""}<i class="dot ${x.win ? "w" : "l"}" title="${x.win ? "Победа" : "Поражение"}"></i></span></button>`).join("");
+  $("games").innerHTML = g.map(x => `<button type="button" class="item" data-mid="${x.match_id}">${heroImg(x.hero)}<div><b>${esc(heroName(x.hero))}</b><small class="num">${metaLine(x, true)}</small></div><span class="lr">${on("grade") ? gradeHTML(gradeOf(x.rep)) : ""}<i class="wlr ${x.win ? "w" : "l"}" title="${x.win ? "Победа" : "Поражение"}">${x.win ? "W" : "L"}</i></span></button>`).join("");
 }
 $("games").addEventListener("click", e => { const b = e.target.closest("[data-mid]"); if (b) openStored(b.dataset.mid); });
 

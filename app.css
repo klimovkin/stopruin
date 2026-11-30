@@ -647,3 +647,5 @@ button.back svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-widt
 .hlegend{gap:4px}
 .hlegend .hc + .hc,.hlegend .hc.neg{margin-left:6px}
 #heatInfo b{font-weight:600}
+.wlr{font-style:normal;font-weight:800;font-size:14px;width:14px;text-align:center;display:block;line-height:1}
+.wlr.w{color:var(--green)}.wlr.l{color:var(--bad)}
