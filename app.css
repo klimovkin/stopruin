@@ -197,3 +197,56 @@ details.sect[open] .chev{transform:rotate(-135deg)}
 details.sect .secbody{display:grid;gap:12px;padding:0 16px 16px}
 [data-density="compact"] details.sect>summary{padding:10px 12px;min-height:48px}
 [data-density="compact"] details.sect .secbody{padding:0 12px 12px}
+
+/* ================= Liquid Glass ================= */
+:root{--glass:color-mix(in srgb,var(--card) 52%,transparent);--glass-in:color-mix(in srgb,var(--card) 38%,transparent);--glass-edge:rgba(255,255,255,.55);--glass-hi:rgba(255,255,255,.7);--glass-shadow:0 10px 30px rgba(40,20,10,.14)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--glass:color-mix(in srgb,var(--card) 45%,transparent);--glass-in:color-mix(in srgb,#fff 6%,transparent);--glass-edge:rgba(255,255,255,.14);--glass-hi:rgba(255,255,255,.22);--glass-shadow:0 10px 30px rgba(0,0,0,.45)}}
+:root[data-theme="dark"]{--glass:color-mix(in srgb,var(--card) 45%,transparent);--glass-in:color-mix(in srgb,#fff 6%,transparent);--glass-edge:rgba(255,255,255,.14);--glass-hi:rgba(255,255,255,.22);--glass-shadow:0 10px 30px rgba(0,0,0,.45)}
+
+/* цветной фон, который видно сквозь стекло */
+[data-style="glass"] body{background:transparent}
+[data-style="glass"] body::before{content:"";position:fixed;inset:-15%;z-index:-1;pointer-events:none;
+  background:
+    radial-gradient(38% 32% at 12% 18%,color-mix(in srgb,var(--red) 60%,transparent),transparent 70%),
+    radial-gradient(34% 30% at 88% 28%,color-mix(in srgb,#3b82f6 45%,transparent),transparent 70%),
+    radial-gradient(42% 36% at 70% 82%,color-mix(in srgb,#a855f7 40%,transparent),transparent 70%),
+    radial-gradient(30% 26% at 20% 75%,color-mix(in srgb,#14b8a6 32%,transparent),transparent 70%);
+  filter:blur(40px) saturate(140%)}
+
+/* стеклянные карточки */
+[data-style="glass"] :is(.block,.syncbar,.notice,.empty,#games > .item){
+  background:var(--glass);border:1px solid var(--glass-edge);border-radius:24px;
+  -webkit-backdrop-filter:blur(22px) saturate(180%);backdrop-filter:blur(22px) saturate(180%);
+  box-shadow:inset 0 1px 0 var(--glass-hi),inset 0 -1px 0 rgba(255,255,255,.06),var(--glass-shadow)}
+[data-style="glass"] .empty{border-style:solid}
+/* внутренние элементы — легче, без размытия */
+[data-style="glass"] :is(.kpi,.seg,.items span,.chip,input,textarea,.todo button,.block .item){
+  background:var(--glass-in);border:1px solid var(--glass-edge);box-shadow:inset 0 1px 0 var(--glass-hi)}
+[data-style="glass"] .kpi{border-radius:16px}
+[data-style="glass"] .seg{border-radius:16px}
+[data-style="glass"] .seg button[aria-pressed="true"],
+[data-style="glass"] .chip[aria-pressed="true"]{background:color-mix(in srgb,var(--ink) 20%,transparent);color:var(--ink);font-weight:700;border-color:color-mix(in srgb,var(--ink) 35%,transparent);box-shadow:inset 0 1px 0 var(--glass-hi),0 2px 8px rgba(0,0,0,.15)}
+[data-style="glass"] button:not(.primary):not(.chip):not(.sw):not(.seg button):not(.tabs button){background:var(--glass-in);border-color:var(--glass-edge)}
+[data-style="glass"] button.primary{background:linear-gradient(180deg,color-mix(in srgb,var(--red) 80%,#fff),var(--red));border-color:color-mix(in srgb,var(--red) 70%,#fff);box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 6px 16px color-mix(in srgb,var(--red) 40%,transparent)}
+[data-style="glass"] .goal{background:color-mix(in srgb,var(--ink) 82%,transparent);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);border-radius:20px;box-shadow:inset 0 1px 0 rgba(255,255,255,.25)}
+[data-style="glass"] .wl{-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+
+/* шапка — матовая полоса */
+[data-style="glass"] .top{background:color-mix(in srgb,var(--bg) 35%,transparent);-webkit-backdrop-filter:blur(20px) saturate(180%);backdrop-filter:blur(20px) saturate(180%);border-bottom:1px solid var(--glass-edge)}
+
+/* нижняя панель — плавающая стеклянная капсула */
+[data-style="glass"] .tabs{left:12px;right:12px;bottom:calc(10px + env(safe-area-inset-bottom,0px));padding:6px;border-radius:30px;
+  background:var(--glass);border:1px solid var(--glass-edge);
+  -webkit-backdrop-filter:blur(26px) saturate(200%);backdrop-filter:blur(26px) saturate(200%);
+  box-shadow:inset 0 1px 0 var(--glass-hi),0 12px 32px rgba(0,0,0,.25)}
+[data-style="glass"] .tabs button{border-radius:24px}
+[data-style="glass"] .tabs button[aria-current="page"]{background:var(--glass-in);box-shadow:inset 0 1px 0 var(--glass-hi)}
+@media (min-width:700px){[data-style="glass"] .tabs{left:50%;right:auto;width:340px}}
+[data-style="glass"] main{padding-bottom:calc(110px + env(safe-area-inset-bottom,0px))}
+[data-style="glass"] .toast{background:color-mix(in srgb,var(--ink) 78%,transparent);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);border-radius:18px;bottom:calc(96px + env(safe-area-inset-bottom,0px))}
+
+/* если в системе включено «Уменьшить прозрачность» — без стекла */
+@media (prefers-reduced-transparency:reduce){
+  [data-style="glass"] :is(.block,.syncbar,.notice,.empty,#games > .item,.tabs,.top){background:var(--card);-webkit-backdrop-filter:none;backdrop-filter:none}
+  [data-style="glass"] body::before{display:none}
+}

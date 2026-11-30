@@ -14,7 +14,7 @@ const KEY = "carry-coach-app-v1";
 let S = { account: null, mmr: null, pool: DEFAULT_POOL.slice(), done: {}, focus: [], games: [] };
 try { const o = JSON.parse(localStorage.getItem(KEY) || "null"); if (o && typeof o === "object") S = Object.assign(S, o); } catch (e) {}
 /* ---------- настройки интерфейса ---------- */
-const UI_DEF = { theme: "auto", accent: "red", density: "normal", font: "normal", kpis: null, show: {} };
+const UI_DEF = { style: "flat", theme: "auto", accent: "red", density: "normal", font: "normal", kpis: null, show: {} };
 S.ui = Object.assign({}, UI_DEF, S.ui || {}); S.ui.show = Object.assign({}, S.ui.show || {});
 const SHOW = [
   ["posrow", "Выбор позиции", "Разбор матча"], ["verdict", "Итог одной фразой", "Разбор матча"], ["kpis", "Показатели", "Разбор матча"],
@@ -30,7 +30,7 @@ const ACCENTS = { red: "Красный", blue: "Синий", green: "Зелён�
 function applyUI() {
   const d = document.documentElement, u = S.ui;
   if (u.theme === "auto") delete d.dataset.theme; else d.dataset.theme = u.theme;
-  d.dataset.accent = u.accent; d.dataset.density = u.density; d.dataset.font = u.font;
+  d.dataset.style = u.style; d.dataset.accent = u.accent; d.dataset.density = u.density; d.dataset.font = u.font;
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.content = getComputedStyle(d).getPropertyValue("--bg").trim() || "#161112";
 }
@@ -627,11 +627,12 @@ function renderSettings() {
   const groups = {}; SHOW.forEach(([k, n, g]) => (groups[g] = groups[g] || []).push([k, n]));
   const kCustom = !!(u.kpis && u.kpis.length);
   const THEMES = { auto: "Как в системе", dark: "Тёмная", light: "Светлая" };
-  const lookSum = [THEMES[u.theme], ACCENTS[u.accent].toLowerCase(), u.density === "compact" ? "компактно" : null, u.font !== "normal" ? ({ small: "мелкий текст", large: "крупный текст" })[u.font] : null].filter(Boolean).join(" · ");
+  const lookSum = [u.style === "glass" ? "Liquid Glass" : null, THEMES[u.theme], ACCENTS[u.accent].toLowerCase(), u.density === "compact" ? "компактно" : null, u.font !== "normal" ? ({ small: "мелкий текст", large: "крупный текст" })[u.font] : null].filter(Boolean).join(" · ");
   const kSum = kCustom ? u.kpis.map(k => KPIS[k]).join(", ") : "Авто по позиции";
   const gid = { "Разбор матча": "rep", "Списки игр": "lists", "Вкладка «Матчи»": "games" };
   $("settings").innerHTML =
     sec("look", "Внешний вид", lookSum, `
+      <div class="f"><span>Стиль</span>${seg("style", { flat: "Обычный", glass: "Liquid Glass" })}</div>
       <div class="f"><span>Тема</span>${seg("theme", THEMES)}</div>
       <div class="f"><span>Цвет акцента</span><div class="swatches" data-set="accent">${Object.entries(ACCENTS).map(([v, n]) => `<button type="button" data-v="${v}" class="sw sw-${v}" aria-pressed="${u.accent === v}" aria-label="${esc(n)}" title="${esc(n)}"></button>`).join("")}</div></div>
       <div class="f"><span>Плотность</span>${seg("density", { normal: "Просторно", compact: "Компактно" })}</div>
