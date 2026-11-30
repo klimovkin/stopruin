@@ -1,7 +1,7 @@
 {
-  "name": "Керри-тренер",
-  "short_name": "Керри",
-  "description": "Разбор матчей Dota 2 по ссылке и план прогресса",
+  "name": "#stopruin",
+  "short_name": "#stopruin",
+  "description": "Разбор матчей Dota 2 для всех позиций",
   "lang": "ru",
   "start_url": "./",
   "scope": "./",
