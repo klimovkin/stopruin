@@ -1,7 +1,7 @@
 (() => {
 "use strict";
 const { ROLES, PROBLEMS, HERO_TIPS, CORE, DEFAULT_POOL, STEAM64 } = window.CC_DATA;
-const ANALYSIS_V = 2;
+const ANALYSIS_V = 3;
 const API = "https://api.opendota.com/api";
 const IMG = n => `https://cdn.cloudflare.steamstatic.com/apps/dota2/images/dota_react/heroes/${n}.png`;
 const $ = id => document.getElementById(id);
@@ -31,6 +31,63 @@ async function loadHeroes() {
 }
 const heroName = id => HEROES[id]?.n || "Герой #" + id;
 const heroImg = id => HEROES[id] ? `<img src="${IMG(HEROES[id].k)}" alt="" loading="lazy">` : `<img alt="">`;
+
+/* ---------- предметы (справочник кэшируется на 2 недели) ---------- */
+let ITEMS = null;
+try { ITEMS = JSON.parse(localStorage.getItem("cc-items") || "null"); } catch (e) {}
+const NOT_CORE = new Set(["oblivion_staff", "pers", "soul_booster", "ultimate_scepter_2", "kaya", "sange", "yasha"]);
+async function loadItems() {
+  if (ITEMS && ITEMS._v === 1 && Date.now() - (ITEMS._ts || 0) < 14 * 864e5) return;
+  try {
+    const raw = await getJSON(API + "/constants/items");
+    const out = { _v: 1, _ts: Date.now(), byId: {} };
+    for (const [k, it] of Object.entries(raw)) {
+      if (!it || typeof it !== "object") continue;
+      const c = +it.cost || 0;
+      const core = !NOT_CORE.has(k) && ((Array.isArray(it.components) && it.components.length > 0 && c >= 1200) || k === "blink" || k === "aghanims_shard");
+      out[k] = { n: String(it.dname || k), c, core };
+      if (it.id != null) out.byId[it.id] = k;
+    }
+    ITEMS = out;
+    try { localStorage.setItem("cc-items", JSON.stringify(out)); } catch (e) {}
+  } catch (e) {}
+}
+const itemName = k => (ITEMS && ITEMS[k] && ITEMS[k].n) || CORE[k] || k.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
+const isCore = k => ITEMS && ITEMS[k] && typeof ITEMS[k] === "object" && "core" in ITEMS[k] ? ITEMS[k].core : !!CORE[k];
+
+/* типичные тайминги и популярная сборка (кэш на неделю) */
+let IC = {};
+try { IC = JSON.parse(localStorage.getItem("cc-icache") || "{}") || {}; } catch (e) {}
+function icSave() {
+  const keys = Object.keys(IC); if (keys.length > 250) keys.sort((a, b) => IC[a].ts - IC[b].ts).slice(0, keys.length - 250).forEach(k => delete IC[k]);
+  try { localStorage.setItem("cc-icache", JSON.stringify(IC)); } catch (e) {}
+}
+async function itemTiming(hero, item) {
+  const key = "t" + hero + ":" + item, c = IC[key];
+  if (c && Date.now() - c.ts < 7 * 864e5) return c.d;
+  const rows = await getJSON(`${API}/scenarios/itemTimings?item=${encodeURIComponent(item)}&hero_id=${hero}`);
+  const b = (Array.isArray(rows) ? rows : []).map(r => ({ t: +r.time, g: +r.games, w: +r.wins })).filter(r => r.g > 0 && r.t > 0).sort((x, y) => x.t - y.t);
+  const total = b.reduce((s, r) => s + r.g, 0);
+  let d = null;
+  if (total >= 30) {
+    const q = p => { let acc = 0, prev = Math.max(0, b[0].t - 300); for (const r of b) { if (acc + r.g >= p * total) return prev + (r.t - prev) * ((p * total - acc) / r.g); acc += r.g; prev = r.t; } return prev; };
+    d = { total, p25: Math.round(q(0.25)), med: Math.round(q(0.5)), b };
+  }
+  IC[key] = { ts: Date.now(), d }; icSave();
+  return d;
+}
+async function heroBuild(hero) {
+  const key = "p" + hero, c = IC[key];
+  if (c && Date.now() - c.ts < 7 * 864e5) return c.d;
+  const pop = await getJSON(`${API}/heroes/${hero}/itemPopularity`);
+  const cnt = {};
+  for (const ph of ["early_game_items", "mid_game_items", "late_game_items"]) for (const [id, n] of Object.entries(pop?.[ph] || {})) {
+    const k = ITEMS?.byId?.[id]; if (k && isCore(k)) cnt[k] = (cnt[k] || 0) + (+n || 0);
+  }
+  const d = Object.entries(cnt).sort((a, b) => b[1] - a[1]).slice(0, 16).map(([k]) => k);
+  IC[key] = { ts: Date.now(), d }; icSave();
+  return d;
+}
 
 async function getJSON(url, opts) {
   const r = await fetch(url, opts);
@@ -150,7 +207,7 @@ function analyze(m, p, forcePos) {
   const earlyDeaths = dlog.filter(d => d.time < 600);
   const lateDeathsNoBB = dlog.filter(d => d.time > 1800).length && !(p.buyback_count > 0) && !win ? dlog.filter(d => d.time > 1800) : [];
   const fpt = p.first_purchase_time || {};
-  const items = Object.entries(fpt).filter(([k]) => CORE[k]).sort((a, b) => a[1] - b[1]).map(([k, t]) => ({ k, n: CORE[k], t }));
+  const items = Object.entries(fpt).filter(([k, t]) => isCore(k) && t > 0 && t <= dur).sort((a, b) => a[1] - b[1]).map(([k, t]) => ({ k, n: itemName(k), t }));
   const obs = p.obs_placed ?? null, sen = p.sen_placed ?? null;
   const dewards = p.observer_kills ?? null, stacks = p.camps_stacked ?? null;
   const runes = typeof p.rune_pickups === "number" ? p.rune_pickups : null;
@@ -268,7 +325,7 @@ async function openMatch(id, forceSlot) {
   out.innerHTML = `<div class="loading">Загружаю матч ${esc(id)}…</div>`;
   $("go").disabled = true;
   try {
-    await loadHeroes();
+    await loadHeroes(); await loadItems();
     const m = lastMatch && String(lastMatch.match_id) === String(id) ? lastMatch : await getJSON(API + "/matches/" + id);
     lastMatch = m;
     if (!m.players?.length) throw Object.assign(new Error(), { code: "notfound" });
@@ -321,9 +378,13 @@ function renderReport(r) {
     ${r.top.filter(pb => !PROBLEMS[pb.id]?.hidden).map(pb => { const t = tipsFor(pb.id, pos); return `<div class="prob"><h3>${esc(pb.t)}</h3><p>${esc(pb.why)}</p>${t.length ? `<ul class="tips">${t.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}</div>`; }).join("")}
     ${r.goods.length ? `<div class="prob good"><h3>Что получилось</h3>${r.goods.map(g => `<p>${esc(g)}</p>`).join("")}</div>` : ""}
     ${r.goal ? `<div class="goal"><small>Задача на следующую игру</small><b>${esc(r.goal)}</b></div>` : ""}
+    <section class="itembox" id="itemBox">
+      <h3>Предметы</h3>
+      ${r.items.length ? `<div class="irows">${r.items.slice(0, 8).map((i, n) => `<div class="irow" data-ik="${esc(i.k)}"><span class="iname">${esc(itemName(i.k))}</span><b class="num">${mmss(i.t)}</b><span class="icmp hint">${n < 4 && r.mode !== 23 ? "сравниваю…" : ""}</span></div>`).join("")}</div>` : `<p class="hint">${r.parsed ? "Ключевых предметов не куплено." : "Покупки появятся, когда OpenDota обработает игру."}</p>`}
+      ${r.mode === 23 && r.items.length ? `<p class="hint">Турбо: тайминги быстрее обычных, поэтому не сравниваются.</p>` : ""}
+      <div id="buildBox"></div>
+    </section>
     <details class="more"><summary>Подробнее о матче</summary>
-      <p class="hint" style="margin-top:6px">Тайминги предметов:</p>
-      <div class="items">${r.items.length ? r.items.map(i => `<span class="num">${esc(i.n)} ${mmss(i.t)}</span>`).join("") : "<span>нет данных</span>"}</div>
       ${r.laneDiff != null ? `<p class="hint" style="margin-top:8px">Линия к 10:00: ${r.laneDiff > 0 ? "+" : ""}${r.laneDiff} золота против лучшего врага на линии.</p>` : ""}
       ${r.tf != null ? `<p class="hint">Участие в драках: ${Math.round(r.tf * 100)}%.</p>` : ""}
       ${sup && r.lh10 != null ? `<p class="hint">Добивания к 10:00: ${r.lh10}. GPM: ${r.gpm}.</p>` : ""}
@@ -332,6 +393,7 @@ function renderReport(r) {
       <p class="hint" style="margin-top:8px"><a href="https://www.opendota.com/matches/${encodeURIComponent(r.match_id)}" target="_blank" rel="noopener" style="color:var(--red)">Открыть матч на OpenDota</a></p>
     </details>
   </article>`;
+  fillItems(r);
   const rp = $("reqParse");
   if (rp) rp.onclick = async () => {
     rp.disabled = true; rp.textContent = "Запрос отправлен…";
@@ -339,10 +401,45 @@ function renderReport(r) {
     catch (e) { rp.disabled = false; rp.textContent = "Запросить полный разбор"; toast("Не получилось отправить запрос"); }
   };
 }
+/* сравнение предметов с другими игроками на этом герое */
+async function fillItems(r) {
+  const still = () => viewing === r.match_id || viewing == null;
+  try {
+    await loadItems();
+    if (r.mode !== 23) for (const i of r.items.slice(0, 4)) {
+      let d = null;
+      try { d = await itemTiming(r.hero, i.k); } catch (e) { if (e.code === "rate") break; }
+      if (!still()) return;
+      const row = document.querySelector(`#itemBox .irow[data-ik="${CSS.escape(i.k)}"]`); if (!row) continue;
+      const cmp = row.querySelector(".icmp");
+      if (!d) { cmp.textContent = "мало данных"; continue; }
+      const diff = i.t - d.med;
+      const cls = i.t <= d.p25 ? "fast" : diff >= Math.max(120, d.med * 0.2) ? "late" : "ok";
+      const bucket = d.b.find(x => i.t <= x.t);
+      const wr = bucket && bucket.g >= 15 ? Math.round(bucket.w / bucket.g * 100) : null;
+      cmp.className = "icmp " + cls;
+      cmp.innerHTML = `${cls === "fast" ? "быстрее большинства" : cls === "late" ? `позже на ${Math.max(1, Math.round(diff / 60))} мин` : "как обычно"}<small>обычно ${mmss(d.med)}, быстрые ${mmss(d.p25)}${wr != null ? ` · с таким таймингом ${wr}% побед` : ""}</small>`;
+    }
+    const build = await heroBuild(r.hero);
+    if (!still() || !build?.length) return;
+    const mine = new Set(r.items.map(i => i.k));
+    const box = $("buildBox"); if (!box) return;
+    const top = build.slice(0, 7);
+    const haveTop = top.filter(k => mine.has(k)).length;
+    const rare = r.items.filter(i => !build.includes(i.k)).map(i => i.k);
+    box.innerHTML = `<p class="hint" style="margin-top:10px">Популярная сборка на ${esc(heroName(r.hero))}:</p>
+      <div class="items">${top.map(k => `<span class="${mine.has(k) ? "have" : "miss"}">${mine.has(k) ? "✓ " : ""}${esc(itemName(k))}</span>`).join("")}</div>
+      ${r.parsed && rare.length ? `<p class="hint" style="margin-top:6px">Редко собирают на этом герое: ${rare.map(k => esc(itemName(k))).join(", ")}. Это нормально, если собрано против врага.</p>` : ""}
+      ${r.parsed && r.dur > 1500 && haveTop <= 1 ? `<p class="hint">Из популярных предметов не собрано почти ничего. Сравни свою сборку с гайдами на Stratz.</p>` : ""}`;
+  } catch (e) {
+    document.querySelectorAll("#itemBox .icmp").forEach(el => { if (el.textContent === "сравниваю…") el.textContent = ""; });
+  }
+}
 /* ручная смена позиции */
 async function reanalyze(id, pos) {
   const g = S.games.find(x => String(x.match_id) === String(id));
   try {
+    await loadItems();
     const m = lastMatch && String(lastMatch.match_id) === String(id) ? lastMatch : await getJSON(API + "/matches/" + id);
     lastMatch = m;
     const slot = g?.rep?.slot;
@@ -415,7 +512,7 @@ async function sync(force) {
   if (!force && Date.now() - lastSync < 90000) return;
   syncing = true; $("syncBtn").disabled = true; setSync("Проверяю новые игры…");
   try {
-    await loadHeroes();
+    await loadHeroes(); await loadItems();
     const list = await getJSON(`${API}/players/${S.account}/recentMatches`);
     if (!list.length) { setSync("Игр не видно. Включи в Dota «Публичные данные матчей» и сыграй матч."); return; }
     const now = Date.now() / 1000;

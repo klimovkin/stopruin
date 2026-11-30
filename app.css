@@ -127,3 +127,17 @@ details.block>summary{font-weight:600;color:var(--ink);font-size:16px}
 .posrow{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .posrow .chip{flex:none;min-width:36px;min-height:32px;padding:0 10px}
 ul.tips{margin:4px 0 0;padding-left:18px;display:grid;gap:3px;font-size:14px;color:var(--mute)}
+.itembox{display:grid;gap:6px;border-top:1px solid var(--line);padding-top:12px}
+.itembox h3{font-size:16px}
+.irows{display:grid;gap:4px}
+.irow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:baseline;padding:6px 0;border-bottom:1px solid var(--line)}
+.irow:last-child{border-bottom:0}
+.irow .iname{font-weight:600;font-size:15px}
+.irow b{font-size:15px}
+.irow .icmp{grid-column:1/-1;font-size:13px;display:grid;gap:1px}
+.icmp small{color:var(--mute);font-size:12px;font-weight:400}
+.icmp.fast{color:var(--green);font-weight:600}
+.icmp.ok{color:var(--ink);font-weight:600}
+.icmp.late{color:var(--red);font-weight:600}
+.items .have{background:var(--greensoft);color:var(--green);font-weight:600}
+.items .miss{opacity:.75}
