@@ -1,7 +1,7 @@
 (() => {
 "use strict";
 const { ROLES, PROBLEMS, HERO_TIPS, CORE, DEFAULT_POOL, STEAM64 } = window.CC_DATA;
-const ANALYSIS_V = 3;
+const ANALYSIS_V = 4;
 const API = "https://api.opendota.com/api";
 const IMG = n => `https://cdn.cloudflare.steamstatic.com/apps/dota2/images/dota_react/heroes/${n}.png`;
 const $ = id => document.getElementById(id);
@@ -13,6 +13,28 @@ const plural = (n, a, b, c) => { const m10 = n % 10, m100 = n % 100; return n + 
 const KEY = "carry-coach-app-v1";
 let S = { account: null, mmr: null, pool: DEFAULT_POOL.slice(), done: {}, focus: [], games: [] };
 try { const o = JSON.parse(localStorage.getItem(KEY) || "null"); if (o && typeof o === "object") S = Object.assign(S, o); } catch (e) {}
+/* ---------- настройки интерфейса ---------- */
+const UI_DEF = { theme: "auto", accent: "red", density: "normal", font: "normal", kpis: null, show: {} };
+S.ui = Object.assign({}, UI_DEF, S.ui || {}); S.ui.show = Object.assign({}, S.ui.show || {});
+const SHOW = [
+  ["posrow", "Выбор позиции", "Разбор матча"], ["verdict", "Итог одной фразой", "Разбор матча"], ["kpis", "Показатели", "Разбор матча"],
+  ["problems", "Ошибки", "Разбор матча"], ["tips", "Советы к ошибкам", "Разбор матча"], ["goods", "Что получилось", "Разбор матча"],
+  ["goal", "Задача на следующую игру", "Разбор матча"], ["items", "Предметы и тайминги", "Разбор матча"], ["itemcmp", "Сравнение таймингов", "Разбор матча"],
+  ["build", "Популярная сборка", "Разбор матча"], ["more", "Подробнее о матче", "Разбор матча"],
+  ["filters", "Фильтры", "Списки игр"], ["l_pos", "Позиция", "Списки игр"], ["l_type", "Тип игры", "Списки игр"], ["l_kda", "KDA", "Списки игр"], ["l_prob", "Главная ошибка", "Списки игр"],
+  ["s_summary", "Сводка", "Вкладка «Матчи»"], ["s_repeat", "Повторяющиеся ошибки", "Вкладка «Матчи»"]
+];
+const on = k => S.ui.show[k] !== false;
+const KPIS = { kda: "KDA", lh10: "Добивания к 10:00", lh: "Добивания всего", dn: "Денаи", gpm: "GPM", xpm: "XPM", nw: "Нетворс", hd: "Урон по героям", td: "Урон по вышкам", obs: "Обсерверы", sen: "Сентри", tf: "Участие в драках", stk: "Стаки" };
+const ACCENTS = { red: "Красный", blue: "Синий", green: "Зелёный", purple: "Фиолетовый", orange: "Оранжевый" };
+function applyUI() {
+  const d = document.documentElement, u = S.ui;
+  if (u.theme === "auto") delete d.dataset.theme; else d.dataset.theme = u.theme;
+  d.dataset.accent = u.accent; d.dataset.density = u.density; d.dataset.font = u.font;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.content = getComputedStyle(d).getPropertyValue("--bg").trim() || "#161112";
+}
+applyUI();
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast("Не удалось сохранить на устройстве"); } };
 
 let toastT;
@@ -112,7 +134,7 @@ function parseAccount(s) {
 }
 
 /* ---------- вкладки ---------- */
-const TITLES = { match: "Разбор", games: "Матчи", me: "Профиль" };
+const TITLES = { match: "Разбор", games: "Матчи", me: "Настройки" };
 function show(tab) {
   document.querySelectorAll(".view").forEach(v => v.hidden = v.id !== "tab-" + tab);
   document.querySelectorAll(".tabs button").forEach(b => { if (b.dataset.tab === tab) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
@@ -311,7 +333,7 @@ function analyze(m, p, forcePos) {
   return {
     v: ANALYSIS_V, match_id: m.match_id, at: m.start_time, lobby: m.lobby_type, mode: m.game_mode, hero: p.hero_id, slot: p.player_slot,
     pos, posSure: det.sure, posManual: !!forcePos, win, dur, k: p.kills, d: deaths, a: p.assists,
-    lh10, gpm: p.gold_per_min, nw: p.net_worth, obs, sen, laneDiff, items, parsed, top, goods: goods.slice(0, 3), goal, verdict, idle, tf,
+    lh10, gpm: p.gold_per_min, xpm: p.xp_per_min, lh: p.last_hits, dn: p.denies, hd: p.hero_damage, td: p.tower_damage, stk: stacks, nw: p.net_worth, obs, sen, laneDiff, items, parsed, top, goods: goods.slice(0, 3), goal, verdict, idle, tf,
     probIds: probs.map(x => x.id)
   };
 }
@@ -365,26 +387,35 @@ function renderReport(r) {
   const kpi = (v, l, cls) => `<div class="kpi ${cls || ""}"><b>${esc(v)}</b><span>${esc(l)}</span></div>`;
   const tip = HERO_TIPS[r.hero];
   const pos = r.pos || 1, sup = pos >= 4, R = RULES[pos];
-  const k2 = sup ? kpi(r.obs != null ? `${r.obs}` : "—", "обсерверов") : kpi(r.lh10 ?? "—", "доб. к 10:00", r.lh10 == null ? "" : r.lh10 < R.lh ? "bad" : r.lh10 >= R.lhGood ? "good" : "");
-  const k3 = sup ? kpi(r.tf != null ? Math.round(r.tf * 100) + "%" : "—", "в драках") : kpi(r.gpm ?? "—", "GPM");
+  const fmtK = n => n == null ? "—" : n >= 10000 ? (n / 1000).toFixed(1).replace(".0", "") + "k" : String(n);
+  const kval = key => ({
+    kda: [`${r.k}/${r.d}/${r.a}`, "KDA", r.d >= (R.deaths || 8) ? "bad" : ""],
+    lh10: [r.lh10 ?? "—", "доб. к 10:00", r.lh10 == null || sup ? "" : r.lh10 < R.lh ? "bad" : r.lh10 >= R.lhGood ? "good" : ""],
+    lh: [r.lh ?? "—", "добиваний"], dn: [r.dn ?? "—", "денаев"], gpm: [r.gpm ?? "—", "GPM"], xpm: [r.xpm ?? "—", "XPM"],
+    nw: [fmtK(r.nw), "нетворс"], hd: [fmtK(r.hd), "урон по героям"], td: [fmtK(r.td), "урон по вышкам"],
+    obs: [r.obs ?? "—", "обсерверов"], sen: [r.sen ?? "—", "сентри"], tf: [r.tf != null ? Math.round(r.tf * 100) + "%" : "—", "в драках"], stk: [r.stk ?? "—", "стаков"]
+  })[key];
+  const kList = (S.ui.kpis && S.ui.kpis.length ? S.ui.kpis : (sup ? ["kda", "obs", "tf"] : ["kda", "lh10", "gpm"])).filter(k => KPIS[k]);
+  const kCols = kList.length === 4 ? 2 : Math.min(3, kList.length);
+
   $("matchOut").innerHTML = `<article class="block report">
     <div class="head">${heroImg(r.hero)}<div><h2>${esc(heroName(r.hero))} <span class="wl ${r.win ? "w" : "l"}">${r.win ? "Победа" : "Поражение"}</span></h2>
       <p class="hint num">${typeLabel(r.lobby, r.mode) ? `<span class="type">${esc(typeLabel(r.lobby, r.mode))}</span> ` : ""}${new Date(r.at * 1000).toLocaleDateString("ru-RU", { day: "numeric", month: "long" })} · ${mmss(r.dur)}</p></div></div>
-    <div class="posrow"><span class="hint">Позиция${r.posSure === false ? " (примерно)" : ""}:</span>${[1, 2, 3, 4, 5].map(n => `<button type="button" class="chip" data-setpos="${n}" aria-pressed="${n === pos}" title="${esc(ROLES[n])}">${n}</button>`).join("")}<span class="hint">${esc(ROLES[pos])}</span></div>
-    <p class="verdict">${esc(r.verdict)}</p>
-    <div class="kpis">${kpi(`${r.k}/${r.d}/${r.a}`, "KDA", r.d >= (R.deaths || 8) ? "bad" : "")}${k2}${k3}</div>
+    ${on("posrow") ? `<div class="posrow"><span class="hint">Позиция${r.posSure === false ? " (примерно)" : ""}:</span>${[1, 2, 3, 4, 5].map(n => `<button type="button" class="chip" data-setpos="${n}" aria-pressed="${n === pos}" title="${esc(ROLES[n])}">${n}</button>`).join("")}<span class="hint">${esc(ROLES[pos])}</span></div>` : ""}
+    ${on("verdict") ? `<p class="verdict">${esc(r.verdict)}</p>` : ""}
+    ${on("kpis") && kList.length ? `<div class="kpis" style="grid-template-columns:repeat(${kCols},1fr)">${kList.map(k => kpi(...kval(k))).join("")}</div>` : ""}
     ${r.mode === 23 && !sup ? `<p class="hint">Турбо: золота больше, чем в обычной игре, поэтому GPM здесь не сравнивается.</p>` : ""}
     ${!r.parsed ? `<div class="notice"><span>OpenDota ещё не обработала запись этой игры, поэтому нет данных по линии${sup ? ", вардам" : ""} и минутам. Обработка обычно занимает 1–3 минуты.</span><button type="button" id="reqParse">Запросить полный разбор</button></div>` : ""}
-    ${r.top.filter(pb => !PROBLEMS[pb.id]?.hidden).map(pb => { const t = tipsFor(pb.id, pos); return `<div class="prob"><h3>${esc(pb.t)}</h3><p>${esc(pb.why)}</p>${t.length ? `<ul class="tips">${t.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}</div>`; }).join("")}
-    ${r.goods.length ? `<div class="prob good"><h3>Что получилось</h3>${r.goods.map(g => `<p>${esc(g)}</p>`).join("")}</div>` : ""}
-    ${r.goal ? `<div class="goal"><small>Задача на следующую игру</small><b>${esc(r.goal)}</b></div>` : ""}
-    <section class="itembox" id="itemBox">
+    ${!on("problems") ? "" : r.top.filter(pb => !PROBLEMS[pb.id]?.hidden).map(pb => { const t = on("tips") ? tipsFor(pb.id, pos) : []; return `<div class="prob"><h3>${esc(pb.t)}</h3><p>${esc(pb.why)}</p>${t.length ? `<ul class="tips">${t.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}</div>`; }).join("")}
+    ${on("goods") && r.goods.length ? `<div class="prob good"><h3>Что получилось</h3>${r.goods.map(g => `<p>${esc(g)}</p>`).join("")}</div>` : ""}
+    ${on("goal") && r.goal ? `<div class="goal"><small>Задача на следующую игру</small><b>${esc(r.goal)}</b></div>` : ""}
+    <section class="itembox" id="itemBox"${on("items") ? "" : " hidden"}>
       <h3>Предметы</h3>
-      ${r.items.length ? `<div class="irows">${r.items.slice(0, 8).map((i, n) => `<div class="irow" data-ik="${esc(i.k)}"><span class="iname">${esc(itemName(i.k))}</span><b class="num">${mmss(i.t)}</b><span class="icmp hint">${n < 4 && r.mode !== 23 ? "сравниваю…" : ""}</span></div>`).join("")}</div>` : `<p class="hint">${r.parsed ? "Ключевых предметов не куплено." : "Покупки появятся, когда OpenDota обработает игру."}</p>`}
+      ${r.items.length ? `<div class="irows">${r.items.slice(0, 8).map((i, n) => `<div class="irow" data-ik="${esc(i.k)}"><span class="iname">${esc(itemName(i.k))}</span><b class="num">${mmss(i.t)}</b><span class="icmp hint">${n < 4 && r.mode !== 23 && on("itemcmp") ? "сравниваю…" : ""}</span></div>`).join("")}</div>` : `<p class="hint">${r.parsed ? "Ключевых предметов не куплено." : "Покупки появятся, когда OpenDota обработает игру."}</p>`}
       ${r.mode === 23 && r.items.length ? `<p class="hint">Турбо: тайминги быстрее обычных, поэтому не сравниваются.</p>` : ""}
       <div id="buildBox"></div>
     </section>
-    <details class="more"><summary>Подробнее о матче</summary>
+    <details class="more"${on("more") ? "" : " hidden"}><summary>Подробнее о матче</summary>
       ${r.laneDiff != null ? `<p class="hint" style="margin-top:8px">Линия к 10:00: ${r.laneDiff > 0 ? "+" : ""}${r.laneDiff} золота против лучшего врага на линии.</p>` : ""}
       ${r.tf != null ? `<p class="hint">Участие в драках: ${Math.round(r.tf * 100)}%.</p>` : ""}
       ${sup && r.lh10 != null ? `<p class="hint">Добивания к 10:00: ${r.lh10}. GPM: ${r.gpm}.</p>` : ""}
@@ -406,7 +437,8 @@ async function fillItems(r) {
   const still = () => viewing === r.match_id || viewing == null;
   try {
     await loadItems();
-    if (r.mode !== 23) for (const i of r.items.slice(0, 4)) {
+    if (!on("items")) return;
+    if (r.mode !== 23 && on("itemcmp")) for (const i of r.items.slice(0, 4)) {
       let d = null;
       try { d = await itemTiming(r.hero, i.k); } catch (e) { if (e.code === "rate") break; }
       if (!still()) return;
@@ -420,6 +452,7 @@ async function fillItems(r) {
       cmp.className = "icmp " + cls;
       cmp.innerHTML = `${cls === "fast" ? "быстрее большинства" : cls === "late" ? `позже на ${Math.max(1, Math.round(diff / 60))} мин` : "как обычно"}<small>обычно ${mmss(d.med)}, быстрые ${mmss(d.p25)}${wr != null ? ` · с таким таймингом ${wr}% побед` : ""}</small>`;
     }
+    if (!on("build")) return;
     const build = await heroBuild(r.hero);
     if (!still() || !build?.length) return;
     const mine = new Set(r.items.map(i => i.k));
@@ -495,8 +528,17 @@ function renderHome(keepReport) {
   }
   const list = withRep.slice(-12).reverse();
   $("recentBox").hidden = !S.games.some(g => g.rep);
-  $("homeFilter").innerHTML = filterBar();
-  $("recent").innerHTML = list.map(x => `<button type="button" class="item${x.match_id === viewing ? " cur" : ""}" data-mid="${x.match_id}">${heroImg(x.hero)}<div><b>${esc(heroName(x.hero))}</b><small class="num">${[posTag(x), gType(x) && TYPES[gType(x)]].filter(Boolean).map(esc).join(" · ")} · ${x.k}/${x.d}/${x.a}${firstProb(x) ? " · " + esc(PROBLEMS[firstProb(x)].t.toLowerCase()) : " · без явных ошибок"}</small></div><span class="wl ${x.win ? "w" : "l"}">${x.win ? "W" : "L"}</span></button>`).join("") || `<p class="hint">Игр с такими фильтрами пока нет.</p>`;
+  $("homeFilter").innerHTML = on("filters") ? filterBar() : "";
+  $("recent").innerHTML = list.map(x => `<button type="button" class="item${x.match_id === viewing ? " cur" : ""}" data-mid="${x.match_id}">${heroImg(x.hero)}<div><b>${esc(heroName(x.hero))}</b><small class="num">${metaLine(x, false)}</small></div><span class="wl ${x.win ? "w" : "l"}">${x.win ? "W" : "L"}</span></button>`).join("") || `<p class="hint">Игр с такими фильтрами пока нет.</p>`;
+}
+function metaLine(x, withDate) {
+  const parts = [];
+  if (on("l_pos") && posTag(x)) parts.push(posTag(x));
+  if (on("l_type") && gType(x)) parts.push(TYPES[gType(x)]);
+  if (withDate) parts.push(new Date(x.at * 1000).toLocaleDateString("ru-RU", { day: "numeric", month: "short" }));
+  if (on("l_kda")) parts.push(`${x.k}/${x.d}/${x.a}`);
+  if (on("l_prob")) parts.push(firstProb(x) ? PROBLEMS[firstProb(x)].t.toLowerCase() : "без явных ошибок");
+  return parts.map(esc).join(" · ");
 }
 function firstProb(g) { return (g.probs || []).find(p => PROBLEMS[p] && !PROBLEMS[p].hidden); }
 function openStored(id) {
@@ -553,7 +595,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden && !$
 /* ---------- матчи ---------- */
 function renderGames() {
   const g = byFilter(S.games).slice().reverse();
-  $("gamesFilter").innerHTML = S.games.length ? filterBar() : "";
+  $("gamesFilter").innerHTML = S.games.length && on("filters") ? filterBar() : "";
   if (S.games.length && !g.length) { $("summary").innerHTML = ""; $("games").innerHTML = `<div class="empty"><span>Игр с такими фильтрами пока нет.</span></div>`; return; }
   if (!g.length) { $("summary").innerHTML = ""; $("games").innerHTML = `<div class="empty"><b>Пока пусто</b><span>Разбери первый матч во вкладке «Разбор», и он появится здесь.</span></div>`; return; }
   const last = byFilter(S.games).slice(-20);
@@ -563,20 +605,62 @@ function renderGames() {
   const lh = avg(x => x.lh10), d = avg(x => x.d), ob = avg(x => x.obs);
   const cnt = {}; last.forEach(x => (x.probs || []).filter(p => PROBLEMS[p] && !PROBLEMS[p].hidden).forEach(p => cnt[p] = (cnt[p] || 0) + 1));
   const rep = Object.entries(cnt).filter(([, c]) => c >= 2).sort((a, b) => b[1] - a[1]).slice(0, 3);
-  $("summary").innerHTML = `<div class="block"><h2>Сводка: ${plural(last.length, "игра", "игры", "игр")}</h2>
+  $("summary").innerHTML = !on("s_summary") ? "" : `<div class="block"><h2>Сводка: ${plural(last.length, "игра", "игры", "игр")}</h2>
     <div class="sumgrid">
       <div class="kpi"><b>${wr}%</b><span>побед</span></div>
       ${supView ? `<div class="kpi"><b>${ob == null ? "—" : ob.toFixed(1)}</b><span>обсерверов</span></div>` : `<div class="kpi"><b>${lh == null ? "—" : Math.round(lh)}</b><span>доб. к 10:00</span></div>`}
       <div class="kpi ${d != null && d > 7 ? "bad" : ""}"><b>${d == null ? "—" : d.toFixed(1)}</b><span>смертей</span></div>
     </div>
-    ${rep.length ? `<div class="prob"><h3>Повторяется</h3>${rep.map(([id, c]) => `<p>${esc(PROBLEMS[id].t)} — в ${c} из ${last.length} игр</p>`).join("")}</div>` : ""}
+    ${on("s_repeat") && rep.length ? `<div class="prob"><h3>Повторяется</h3>${rep.map(([id, c]) => `<p>${esc(PROBLEMS[id].t)} — в ${c} из ${last.length} игр</p>`).join("")}</div>` : ""}
   </div>`;
-  $("games").innerHTML = g.map(x => `<button type="button" class="item" data-mid="${x.match_id}">${heroImg(x.hero)}<div><b>${esc(heroName(x.hero))}</b><small class="num">${[posTag(x), gType(x) && TYPES[gType(x)], new Date(x.at * 1000).toLocaleDateString("ru-RU", { day: "numeric", month: "short" })].filter(Boolean).map(esc).join(" · ")} · ${x.k}/${x.d}/${x.a}${firstProb(x) ? " · " + esc(PROBLEMS[firstProb(x)].t.toLowerCase()) : ""}</small></div><span class="wl ${x.win ? "w" : "l"}">${x.win ? "W" : "L"}</span></button>`).join("");
+  $("games").innerHTML = g.map(x => `<button type="button" class="item" data-mid="${x.match_id}">${heroImg(x.hero)}<div><b>${esc(heroName(x.hero))}</b><small class="num">${metaLine(x, true)}</small></div><span class="wl ${x.win ? "w" : "l"}">${x.win ? "W" : "L"}</span></button>`).join("");
 }
 $("games").addEventListener("click", e => { const b = e.target.closest("[data-mid]"); if (b) { viewing = +b.dataset.mid; show("match"); } });
 
 /* ---------- профиль ---------- */
-function renderMe() { $("acc").value = S.account || ""; $("accName").textContent = S.account ? (S.nick ? `Привязан: ${S.nick}` : `Привязан ID ${S.account}`) : "Не привязан"; $("mmr").value = S.mmr || ""; $("meMsg").textContent = ""; }
+function renderSettings() {
+  const u = S.ui;
+  const seg = (key, opts) => `<div class="seg" role="group" data-set="${key}">${Object.entries(opts).map(([v, n]) => `<button type="button" data-v="${v}" aria-pressed="${u[key] === v}">${esc(n)}</button>`).join("")}</div>`;
+  const groups = {}; SHOW.forEach(([k, n, g]) => (groups[g] = groups[g] || []).push([k, n]));
+  const kCustom = !!(u.kpis && u.kpis.length);
+  $("settings").innerHTML = `
+    <div class="block stack">
+      <h2>Внешний вид</h2>
+      <div class="f"><span>Тема</span>${seg("theme", { auto: "Как в системе", dark: "Тёмная", light: "Светлая" })}</div>
+      <div class="f"><span>Цвет акцента</span><div class="swatches" data-set="accent">${Object.entries(ACCENTS).map(([v, n]) => `<button type="button" data-v="${v}" class="sw sw-${v}" aria-pressed="${u.accent === v}" aria-label="${esc(n)}" title="${esc(n)}"></button>`).join("")}</div></div>
+      <div class="f"><span>Плотность</span>${seg("density", { normal: "Просторно", compact: "Компактно" })}</div>
+      <div class="f"><span>Размер текста</span>${seg("font", { small: "Мелкий", normal: "Обычный", large: "Крупный" })}</div>
+    </div>
+    <div class="block stack">
+      <h2>Показатели в разборе</h2>
+      ${seg("kpimode", { auto: "Авто по позиции", custom: "Свои" }).replace(/aria-pressed="(true|false)"/g, "").replace('data-v="auto"', `data-v="auto" aria-pressed="${!kCustom}"`).replace('data-v="custom"', `data-v="custom" aria-pressed="${kCustom}"`)}
+      ${kCustom ? `<p class="hint">Выбери до 6. Порядок — как нажимаешь.</p><div class="kpick">${Object.entries(KPIS).map(([k, n]) => { const i = u.kpis.indexOf(k); return `<button type="button" class="chip" data-kpi="${k}" aria-pressed="${i >= 0}">${i >= 0 ? (i + 1) + ". " : ""}${esc(n)}</button>`; }).join("")}</div>` : `<p class="hint">Керри, мид, оффлейн: KDA, добивания к 10:00, GPM. Саппорты: KDA, обсерверы, участие в драках.</p>`}
+    </div>
+    ${Object.entries(groups).map(([g, list]) => `<div class="block"><h2>${esc(g)}</h2><div class="toggles">${list.map(([k, n]) => `<label class="tg"><span>${esc(n)}</span><input type="checkbox" data-show="${k}" ${on(k) ? "checked" : ""}><i aria-hidden="true"></i></label>`).join("")}</div></div>`).join("")}
+    <button type="button" id="uiReset" class="ghostbtn">Вернуть настройки по умолчанию</button>`;
+}
+$("settings").addEventListener("click", e => {
+  const b = e.target.closest("[data-v]");
+  if (b) {
+    const key = b.closest("[data-set]").dataset.set, v = b.dataset.v;
+    if (key === "kpimode") S.ui.kpis = v === "custom" ? (S.ui.kpis?.length ? S.ui.kpis : ["kda", "lh10", "gpm"]) : null;
+    else S.ui[key] = v;
+    save(); applyUI(); renderSettings(); return;
+  }
+  const k = e.target.closest("[data-kpi]");
+  if (k) {
+    const list = S.ui.kpis || [], key = k.dataset.kpi, i = list.indexOf(key);
+    if (i >= 0) { if (list.length > 1) list.splice(i, 1); } else { if (list.length >= 6) { toast("Не больше 6 показателей"); return; } list.push(key); }
+    S.ui.kpis = list; save(); renderSettings(); return;
+  }
+  if (e.target.closest("#uiReset")) { S.ui = JSON.parse(JSON.stringify(UI_DEF)); save(); applyUI(); renderSettings(); toast("Настройки сброшены"); }
+});
+$("settings").addEventListener("change", e => {
+  const c = e.target.closest("[data-show]"); if (!c) return;
+  S.ui.show[c.dataset.show] = c.checked; save();
+});
+function renderMe() {
+  renderSettings(); $("acc").value = S.account || ""; $("accName").textContent = S.account ? (S.nick ? `Привязан: ${S.nick}` : `Привязан ID ${S.account}`) : "Не привязан"; $("mmr").value = S.mmr || ""; $("meMsg").textContent = ""; }
 $("meForm").addEventListener("submit", e => {
   e.preventDefault();
   const raw = $("acc").value.trim();
@@ -596,6 +680,7 @@ $("importApply").onclick = () => {
     const o = JSON.parse(decodeURIComponent(escape(atob($("ioText").value.trim()))));
     if (!o || !Array.isArray(o.games)) throw 0;
     S = Object.assign({ account: null, mmr: null, pool: DEFAULT_POOL.slice(), done: {}, focus: [], games: [] }, o);
+    S.ui = Object.assign({}, UI_DEF, S.ui || {}); S.ui.show = Object.assign({}, S.ui.show || {}); applyUI();
     save(); $("importApply").hidden = true; $("ioText").hidden = true; renderMe(); toast("Данные загружены");
   } catch (e) { toast("Код не подошёл. Скопируй его заново"); }
 };
