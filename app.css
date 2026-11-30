@@ -109,3 +109,7 @@ details.more summary{cursor:pointer;color:var(--mute);font-size:14px;padding:4px
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-weight:600;font-size:14px;z-index:20;max-width:calc(100% - 32px)}
 [hidden]{display:none!important}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+.syncbar button{flex:none}
+.syncbar{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px 8px 8px 14px}
+.item.cur{border-color:var(--red)}
+details.block>summary{font-weight:600;color:var(--ink);font-size:16px}

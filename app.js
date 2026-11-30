@@ -63,7 +63,7 @@ function show(tab) {
   if (tab === "games") renderGames();
   if (tab === "plan") renderPlan();
   if (tab === "me") renderMe();
-  if (tab === "match") renderRecent();
+  if (tab === "match") { renderHome(); sync(); }
   window.scrollTo(0, 0);
 }
 document.querySelector(".tabs").addEventListener("click", e => { const b = e.target.closest("button[data-tab]"); if (b) show(b.dataset.tab); });
@@ -194,7 +194,9 @@ async function openMatch(id, forceSlot) {
     if (forceSlot != null && p.account_id && !S.account) { S.account = String(p.account_id); save(); toast("Запомнил твой профиль"); }
     const r = analyze(m, p);
     storeGame(r);
+    viewing = r.match_id;
     renderReport(r, m);
+    renderHome(true);
     $("link").value = "";
   } catch (err) {
     out.innerHTML = `<div class="notice">${err.code === "notfound" ? "Матч не найден. Проверь ссылку или номер." : err.code === "rate" ? "OpenDota просит подождать минуту: слишком много запросов." : "Не получилось загрузить матч. Проверь интернет и попробуй ещё раз."}</div>`;
@@ -210,7 +212,7 @@ function renderPicker(m) {
 }
 
 function storeGame(r) {
-  const g = { match_id: r.match_id, at: r.at, hero: r.hero, win: r.win, dur: r.dur, k: r.k, d: r.d, a: r.a, lh10: r.lh10, gpm: r.gpm, bkb: r.bkb, probs: r.probIds, parsed: r.parsed };
+  const g = { match_id: r.match_id, at: r.at, hero: r.hero, win: r.win, dur: r.dur, k: r.k, d: r.d, a: r.a, lh10: r.lh10, gpm: r.gpm, bkb: r.bkb, probs: r.probIds, parsed: r.parsed, rep: r };
   S.games = S.games.filter(x => x.match_id !== g.match_id);
   S.games.push(g); S.games.sort((a, b) => a.at - b.at);
   if (S.games.length > 300) S.games = S.games.slice(-300);
@@ -263,26 +265,94 @@ function toggleFocus(id) {
   save();
 }
 
-/* ---------- последние игры ---------- */
-async function renderRecent() {
-  const box = $("recentBox");
-  if (!S.account) { box.hidden = true; return; }
-  box.hidden = false;
-  const el = $("recent");
-  if (!el.dataset.loaded) el.innerHTML = `<div class="loading">Загружаю…</div>`;
+/* ---------- привязка аккаунта ---------- */
+function linkAccount(id, name) {
+  S.account = String(id); S.nick = name || null; save();
+  toast(name ? `Привязал: ${name}` : "Аккаунт привязан");
+  renderHome(); sync(true);
+}
+$("findForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const raw = $("findInput").value.trim(); if (!raw) return;
+  const direct = parseAccount(raw);
+  if (direct) { linkAccount(direct); return; }
+  const vanity = raw.match(/steamcommunity\.com\/id\/([^/?#]+)/);
+  const q = vanity ? vanity[1] : raw;
+  const out = $("findOut"); out.innerHTML = `<div class="loading">Ищу «${esc(q)}»…</div>`;
+  try {
+    const list = (await getJSON(`${API}/search?q=${encodeURIComponent(q)}`)).filter(x => x.account_id).slice(0, 8);
+    if (!list.length) { out.innerHTML = `<div class="notice">Никого не нашёл. Попробуй точный ник из Steam или ссылку на профиль Dotabuff.</div>`; return; }
+    out.innerHTML = `<p class="hint">Выбери себя:</p>` + list.map(x => {
+      const last = x.last_match_time ? "последняя игра " + new Date(x.last_match_time).toLocaleDateString("ru-RU", { day: "numeric", month: "short" }) : "игр не видно";
+      const av = typeof x.avatarfull === "string" && x.avatarfull.startsWith("https://") ? `<img src="${esc(x.avatarfull)}" alt="" loading="lazy" style="width:40px;height:40px;border-radius:50%">` : `<img alt="" style="width:40px;height:40px;border-radius:50%">`;
+      return `<button type="button" class="item" data-acc="${esc(x.account_id)}" data-name="${esc(x.personaname)}">${av}<div><b>${esc(x.personaname)}</b><small>${esc(last)} · ID ${esc(x.account_id)}</small></div><span class="hint">›</span></button>`;
+    }).join("");
+  } catch (err) { out.innerHTML = `<div class="notice">${err.code === "rate" ? "OpenDota просит подождать минуту." : "Поиск не сработал. Проверь интернет."}</div>`; }
+});
+$("findOut").addEventListener("click", e => { const b = e.target.closest("[data-acc]"); if (b) { $("findOut").innerHTML = ""; $("findInput").value = ""; linkAccount(b.dataset.acc, b.dataset.name); } });
+
+/* ---------- главный экран и автоматический разбор ---------- */
+let viewing = null, syncing = false, lastSync = 0;
+const setSync = t => { $("syncText").textContent = t; };
+function renderHome(keepReport) {
+  const linked = !!S.account;
+  $("onboard").hidden = linked; $("syncBar").hidden = !linked;
+  const withRep = S.games.filter(g => g.rep);
+  if (!keepReport) {
+    const g = (viewing && withRep.find(x => x.match_id === viewing)) || withRep[withRep.length - 1];
+    if (g) { viewing = g.match_id; renderReport(g.rep); }
+    else $("matchOut").innerHTML = linked ? "" : `<div class="empty"><span>Или вставь ссылку на один матч в блоке «Разобрать матч по ссылке» ниже.</span></div>`;
+  }
+  const list = withRep.slice(-12).reverse();
+  $("recentBox").hidden = !list.length;
+  $("recent").innerHTML = list.map(x => `<button type="button" class="item${x.match_id === viewing ? " cur" : ""}" data-mid="${x.match_id}">${heroImg(x.hero)}<div><b>${esc(heroName(x.hero))}</b><small class="num">${x.k}/${x.d}/${x.a}${x.probs?.[0] ? " · " + esc(PROBLEMS[x.probs[0]].t.toLowerCase()) : " · без явных ошибок"}</small></div><span class="wl ${x.win ? "w" : "l"}">${x.win ? "W" : "L"}</span></button>`).join("");
+}
+function openStored(id) {
+  const g = S.games.find(x => String(x.match_id) === String(id));
+  if (g?.rep) { viewing = g.match_id; renderReport(g.rep); renderHome(true); window.scrollTo(0, 0); }
+  else openMatch(id);
+}
+$("recent").addEventListener("click", e => { const b = e.target.closest("[data-mid]"); if (b) openStored(b.dataset.mid); });
+$("syncBtn").addEventListener("click", () => sync(true));
+
+async function sync(force) {
+  if (!S.account || syncing) return;
+  if (!force && Date.now() - lastSync < 90000) return;
+  syncing = true; $("syncBtn").disabled = true; setSync("Проверяю новые игры…");
   try {
     await loadHeroes();
     const list = await getJSON(`${API}/players/${S.account}/recentMatches`);
-    el.dataset.loaded = "1";
-    if (!list.length) { el.innerHTML = `<div class="notice">Игр не видно. Проверь, что в Dota включены «Публичные данные матчей».</div>`; return; }
-    el.innerHTML = list.slice(0, 8).map(x => {
-      const win = (x.player_slot < 128) === x.radiant_win;
-      const seen = S.games.some(g => g.match_id === x.match_id);
-      return `<button type="button" class="item" data-mid="${x.match_id}">${heroImg(x.hero_id)}<div><b>${esc(heroName(x.hero_id))}</b><small class="num">${x.kills}/${x.deaths}/${x.assists} · ${mmss(x.duration)}${seen ? " · разобран" : ""}</small></div><span class="wl ${win ? "w" : "l"}">${win ? "W" : "L"}</span></button>`;
-    }).join("");
-  } catch (e) { el.innerHTML = `<div class="notice">Не получилось загрузить последние игры.</div>`; }
+    if (!list.length) { setSync("Игр не видно. Включи в Dota «Публичные данные матчей» и сыграй матч."); return; }
+    const now = Date.now() / 1000;
+    const todo = list.filter(x => { const g = S.games.find(y => y.match_id === x.match_id); return !g || !g.rep || (!g.parsed && now - x.start_time < 2 * 86400); }).slice(0, 10);
+    let n = 0, fresh = 0;
+    for (const x of todo) {
+      n++; setSync(`Разбираю игры: ${n} из ${todo.length}…`);
+      try {
+        const m = await getJSON(API + "/matches/" + x.match_id);
+        const p = m.players?.find(pp => String(pp.account_id) === String(S.account)) || m.players?.find(pp => pp.player_slot === x.player_slot);
+        if (p) {
+          const had = S.games.some(g => g.match_id === x.match_id && g.rep);
+          const r = analyze(m, p); storeGame(r); if (!had) fresh++;
+          if (n === 1) { viewing = null; renderHome(); }
+          S.requested = S.requested || [];
+          if (!r.parsed && now - x.start_time < 2 * 86400 && !S.requested.includes(x.match_id)) { S.requested = S.requested.concat(x.match_id).slice(-60); save(); fetch(API + "/request/" + x.match_id, { method: "POST" }).catch(() => {}); }
+        }
+      } catch (err) { if (err.code === "rate") { setSync("OpenDota просит подождать минуту, остальное разберу позже."); break; } }
+      if (n < todo.length) await new Promise(res => setTimeout(res, 1600));
+    }
+    lastSync = Date.now();
+    const waiting = S.games.filter(g => !g.parsed && now - g.at < 2 * 86400).length;
+    if (!$("syncText").textContent.startsWith("OpenDota"))
+      setSync((fresh ? `Новых игр разобрано: ${fresh}.` : "Новых игр нет.") + (waiting ? ` ${waiting} ждут подробных данных — обновлю позже.` : " Всё разобрано."));
+    if (fresh) viewing = null;
+    renderHome();
+    if (todo.length === 10 && list.length > 10) setTimeout(() => sync(true), 20000);
+  } catch (err) {
+    setSync(err.code === "rate" ? "OpenDota просит подождать минуту." : err.code === "notfound" ? "Профиль не найден. Проверь привязку в «Профиле»." : "Не получилось проверить игры. Проверь интернет.");
+  } finally { syncing = false; $("syncBtn").disabled = false; }
 }
-$("recent").addEventListener("click", e => { const b = e.target.closest("[data-mid]"); if (b) { openMatch(b.dataset.mid); window.scrollTo(0, 0); } });
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("tab-match").hidden) sync(); });
 
 /* ---------- матчи ---------- */
 function renderGames() {
@@ -304,7 +374,7 @@ function renderGames() {
   </div>`;
   $("games").innerHTML = g.map(x => `<button type="button" class="item" data-mid="${x.match_id}">${heroImg(x.hero)}<div><b>${esc(heroName(x.hero))}</b><small class="num">${new Date(x.at * 1000).toLocaleDateString("ru-RU", { day: "numeric", month: "short" })} · ${x.k}/${x.d}/${x.a}${x.lh10 != null ? " · " + x.lh10 + " доб." : ""}${x.probs?.[0] ? " · " + esc(PROBLEMS[x.probs[0]].t.toLowerCase()) : ""}</small></div><span class="wl ${x.win ? "w" : "l"}">${x.win ? "W" : "L"}</span></button>`).join("");
 }
-$("games").addEventListener("click", e => { const b = e.target.closest("[data-mid]"); if (b) { show("match"); openMatch(b.dataset.mid); } });
+$("games").addEventListener("click", e => { const b = e.target.closest("[data-mid]"); if (b) { viewing = +b.dataset.mid; show("match"); } });
 
 /* ---------- план ---------- */
 function renderPlan() {
@@ -335,14 +405,14 @@ document.getElementById("tab-plan").addEventListener("change", e => {
 });
 
 /* ---------- профиль ---------- */
-function renderMe() { $("acc").value = S.account || ""; $("mmr").value = S.mmr || ""; $("meMsg").textContent = ""; }
+function renderMe() { $("acc").value = S.account || ""; $("accName").textContent = S.account ? (S.nick ? `Привязан: ${S.nick}` : `Привязан ID ${S.account}`) : "Не привязан"; $("mmr").value = S.mmr || ""; $("meMsg").textContent = ""; }
 $("meForm").addEventListener("submit", e => {
   e.preventDefault();
   const raw = $("acc").value.trim();
-  if (raw) { const id = parseAccount(raw); if (!id) { $("meMsg").textContent = "Не понял ссылку. Вставь ссылку на профиль Dotabuff или OpenDota, или Friend ID из игры."; return; } S.account = id; }
-  else S.account = null;
+  if (raw) { const id = parseAccount(raw); if (!id) { $("meMsg").textContent = "Не понял ссылку. Вставь ссылку на профиль Dotabuff или OpenDota, или Friend ID из игры."; return; } if (id !== S.account) S.nick = null; S.account = id; }
+  else { S.account = null; S.nick = null; }
   const mm = parseInt($("mmr").value, 10); S.mmr = Number.isFinite(mm) ? mm : null;
-  save(); $("recent").dataset.loaded = ""; $("meMsg").textContent = S.account ? `Сохранено. Твой ID: ${S.account}` : "Сохранено"; toast("Сохранено");
+  save(); lastSync = 0; $("meMsg").textContent = S.account ? `Сохранено. Твой ID: ${S.account}` : "Сохранено"; toast("Сохранено");
 });
 $("exportBtn").onclick = async () => {
   const code = btoa(unescape(encodeURIComponent(JSON.stringify(S))));
@@ -362,9 +432,8 @@ $("importApply").onclick = () => {
 /* ---------- старт ---------- */
 const startId = new URLSearchParams(location.search).get("match");
 show("match");
-loadHeroes().then(() => { renderRecent(); });
-if (startId) { $("link").value = startId; openMatch(parseMatchId(startId)); }
-else $("matchOut").innerHTML = S.games.length ? "" : `<div class="empty"><b>Вставь ссылку на свою игру</b><span>Например, dotabuff.com/matches/… Я покажу 2–3 главные ошибки, что с ними делать и задачу на следующую игру.</span></div>`;
+loadHeroes().then(() => { if (!$("tab-match").hidden && !startId) renderHome(); });
+if (startId) { $("link").value = startId; $("linkBox").open = true; openMatch(parseMatchId(startId)); }
 
 if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
   navigator.serviceWorker.register("sw.js").catch(() => {});

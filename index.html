@@ -23,19 +23,39 @@
 <main>
   <!-- РАЗБОР -->
   <section id="tab-match" class="view">
-    <form id="linkForm" class="linkbox">
-      <label for="link" class="sr">Ссылка на матч</label>
-      <input id="link" inputmode="url" autocomplete="off" placeholder="Ссылка на матч или его номер">
-      <button class="primary" type="submit" id="go">Разобрать</button>
-    </form>
-    <p class="hint" id="linkHint">Подходят ссылки Dotabuff, OpenDota, Stratz или просто номер матча.</p>
+    <div id="onboard" class="block stack" hidden>
+      <h2>Привяжи аккаунт Dota</h2>
+      <p>Один раз — и приложение само будет разбирать все твои новые игры, как только ты его откроешь.</p>
+      <form id="findForm" class="linkbox">
+        <label for="findInput" class="sr">Ник или ссылка на профиль</label>
+        <input id="findInput" autocomplete="off" placeholder="Ник в Steam или ссылка на профиль">
+        <button class="primary" type="submit">Найти</button>
+      </form>
+      <div id="findOut" class="list"></div>
+      <p class="hint">Важно: в Dota включи «Публичные данные матчей» (Настройки → Параметры → Социальное). Иначе игры не видно.</p>
+    </div>
+
+    <div id="syncBar" class="syncbar" hidden>
+      <span id="syncText" class="hint" aria-live="polite"></span>
+      <button type="button" class="small" id="syncBtn">Обновить</button>
+    </div>
 
     <div id="matchOut"></div>
 
     <div id="recentBox" class="block" hidden>
-      <h2>Твои последние игры</h2>
+      <h2>Последние игры</h2>
       <div id="recent" class="list"></div>
     </div>
+
+    <details class="block more" id="linkBox">
+      <summary>Разобрать матч по ссылке</summary>
+      <form id="linkForm" class="linkbox" style="margin-top:10px">
+        <label for="link" class="sr">Ссылка на матч</label>
+        <input id="link" inputmode="url" autocomplete="off" placeholder="Ссылка или номер матча">
+        <button class="primary" type="submit" id="go">Разобрать</button>
+      </form>
+      <p class="hint" style="margin-top:8px">Dotabuff, OpenDota, Stratz или номер матча. Подходит и для чужих игр.</p>
+    </details>
   </section>
 
   <!-- МАТЧИ -->
@@ -60,10 +80,11 @@
   <!-- ПРОФИЛЬ -->
   <section id="tab-me" class="view" hidden>
     <form id="meForm" class="block stack">
-      <label class="f">Твой профиль
+      <label class="f">Аккаунт Dota (ID или ссылка)
         <input id="acc" autocomplete="off" placeholder="Ссылка Dotabuff / OpenDota / Steam или Friend ID">
       </label>
-      <p class="hint">Нужен, чтобы видеть твои последние игры и сразу находить тебя в матче. В Dota включи «Публичные данные матчей» в настройках, иначе статистика скрыта.</p>
+      <p class="hint" id="accName"></p>
+      <p class="hint">Чтобы найти себя по нику, очисти поле, сохрани и вернись на вкладку «Разбор».</p>
       <label class="f">Текущий MMR
         <input id="mmr" type="number" inputmode="numeric" placeholder="Например, 2200">
       </label>
