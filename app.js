@@ -1,7 +1,7 @@
 (() => {
 "use strict";
 const { ROLES, PROBLEMS, HERO_TIPS, CORE, DEFAULT_POOL, STEAM64 } = window.CC_DATA;
-const ANALYSIS_V = 4;
+const ANALYSIS_V = 5;
 const API = "https://api.opendota.com/api";
 const IMG = n => `https://cdn.cloudflare.steamstatic.com/apps/dota2/images/dota_react/heroes/${n}.png`;
 const $ = id => document.getElementById(id);
@@ -17,7 +17,7 @@ try { const o = JSON.parse(localStorage.getItem(KEY) || "null"); if (o && typeof
 const UI_DEF = { style: "flat", theme: "auto", acc: 43, font: "normal", kpis: null, show: {} };
 S.ui = Object.assign({}, UI_DEF, S.ui || {}); S.ui.show = Object.assign({}, S.ui.show || {});
 const SHOW = [
-  ["posrow", "Выбор позиции", "Разбор матча"], ["verdict", "Итог одной фразой", "Разбор матча"], ["kpis", "Показатели", "Разбор матча"],
+  ["posrow", "Выбор позиции", "Разбор матча"], ["timeline", "По минутам", "Разбор матча"], ["verdict", "Итог одной фразой", "Разбор матча"], ["kpis", "Показатели", "Разбор матча"],
   ["problems", "Ошибки", "Разбор матча"], ["tips", "Советы к ошибкам", "Разбор матча"], ["goods", "Что получилось", "Разбор матча"],
   ["goal", "Задача на следующую игру", "Разбор матча"], ["items", "Предметы и тайминги", "Разбор матча"], ["itemcmp", "Сравнение таймингов", "Разбор матча"],
   ["build", "Популярная сборка", "Разбор матча"], ["itemimg", "Картинки предметов", "Разбор матча"], ["more", "Подробнее о матче", "Разбор матча"],
@@ -283,6 +283,19 @@ function analyze(m, p, forcePos) {
   const idleMin = idle.reduce((s, r) => s + (r.to - r.from), 0);
   const tf = typeof p.teamfight_participation === "number" ? p.teamfight_participation : null;
 
+  /* по минутам: нетворс, добивания, лучший враг, перевес команды, смерти */
+  let tl = null;
+  const NW = Array.isArray(p.networth_t) && p.networth_t.length > 1 ? p.networth_t : (parsed && p.gold_t?.length > 1 ? p.gold_t : null);
+  if (NW) {
+    const len = NW.length, sign = p.isRadiant ? 1 : -1;
+    tl = {
+      nw: NW.slice(0, len),
+      lh: Array.isArray(p.lh_t) ? p.lh_t.slice(0, len) : null,
+      en: Array.from({ length: len }, (_, i) => Math.max(0, ...enemy.map(x => ((x.networth_t || x.gold_t || [])[i]) || 0))),
+      adv: Array.isArray(m.radiant_gold_adv) ? m.radiant_gold_adv.slice(0, len).map(v => v * sign) : null,
+      dt: dlog.map(d => d.time)
+    };
+  }
   const probs = [], goods = [];
   const add = (id, w, why) => probs.push({ id, w, t: PROBLEMS[id].t, why });
 
@@ -366,7 +379,7 @@ function analyze(m, p, forcePos) {
   return {
     v: ANALYSIS_V, match_id: m.match_id, at: m.start_time, lobby: m.lobby_type, mode: m.game_mode, hero: p.hero_id, slot: p.player_slot,
     pos, posSure: det.sure, posManual: !!forcePos, win, dur, k: p.kills, d: deaths, a: p.assists,
-    lh10, gpm: p.gold_per_min, xpm: p.xp_per_min, lh: p.last_hits, dn: p.denies, hd: p.hero_damage, td: p.tower_damage, stk: stacks, nw: p.net_worth, obs, sen, laneDiff, items, parsed, top, goods: goods.slice(0, 3), goal, verdict, idle, tf,
+    tl, lh10, gpm: p.gold_per_min, xpm: p.xp_per_min, lh: p.last_hits, dn: p.denies, hd: p.hero_damage, td: p.tower_damage, stk: stacks, nw: p.net_worth, obs, sen, laneDiff, items, parsed, top, goods: goods.slice(0, 3), goal, verdict, idle, tf,
     probIds: probs.map(x => x.id)
   };
 }
@@ -437,6 +450,7 @@ function renderReport(r) {
     ${on("posrow") ? `<div class="posrow"><span class="hint">Позиция${r.posSure === false ? " (примерно)" : ""}:</span>${[1, 2, 3, 4, 5].map(n => `<button type="button" class="chip" data-setpos="${n}" aria-pressed="${n === pos}" title="${esc(ROLES[n])}">${n}</button>`).join("")}<span class="hint">${esc(ROLES[pos])}</span></div>` : ""}
     ${on("verdict") ? `<p class="verdict">${esc(r.verdict)}</p>` : ""}
     ${on("kpis") && kList.length ? `<div class="kpis" style="grid-template-columns:repeat(${kCols},1fr)">${kList.map(k => kpi(...kval(k))).join("")}</div>` : ""}
+    ${on("timeline") && r.tl ? timelineHTML(r) : ""}
     ${r.mode === 23 && !sup ? `<p class="hint">Турбо: золота больше, чем в обычной игре, поэтому GPM здесь не сравнивается.</p>` : ""}
     ${!r.parsed ? `<div class="notice"><span>OpenDota ещё не обработала запись этой игры, поэтому нет данных по линии${sup ? ", вардам" : ""} и минутам. Обработка обычно занимает 1–3 минуты.</span><button type="button" id="reqParse">Запросить полный разбор</button></div>` : ""}
     ${!on("problems") ? "" : r.top.filter(pb => !PROBLEMS[pb.id]?.hidden).map(pb => { const t = on("tips") ? tipsFor(pb.id, pos) : []; return `<div class="prob"><h3>${esc(pb.t)}</h3><p>${esc(pb.why)}</p>${t.length ? `<ul class="tips">${t.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}</div>`; }).join("")}
@@ -458,6 +472,7 @@ function renderReport(r) {
     </details>
   </article>`;
   fillItems(r);
+  if (r.tl && $("tlRange")) updateTimeline(r, +$("tlRange").value);
   const rp = $("reqParse");
   if (rp) rp.onclick = async () => {
     rp.disabled = true; rp.textContent = "Запрос отправлен…";
@@ -465,6 +480,57 @@ function renderReport(r) {
     catch (e) { rp.disabled = false; rp.textContent = "Запросить полный разбор"; toast("Не получилось отправить запрос"); }
   };
 }
+/* ползунок по минутам */
+const fmtGold = n => n == null ? "—" : Math.abs(n) >= 1000 ? (n / 1000).toFixed(1).replace(".0", "") + "k" : String(Math.round(n));
+const sgn = n => (n > 0 ? "+" : n < 0 ? "−" : "") + fmtGold(Math.abs(n));
+function timelineHTML(r) {
+  const t = r.tl, n = t.nw.length, W = 300, H = 84, P = 4;
+  const max = Math.max(1, ...t.nw, ...t.en);
+  const x = i => P + (W - 2 * P) * i / Math.max(1, n - 1), y = v => H - P - (H - 2 * P) * v / max;
+  const line = arr => arr.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+  const start = Math.min(10, n - 1);
+  return `<section class="tl" id="tl" data-mid="${esc(r.match_id)}">
+    <div class="tlhead"><h3>По минутам</h3><b class="num" id="tlMin"></b></div>
+    <svg class="tlchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Нетворс по минутам: ты и самый богатый враг">
+      <polygon points="${x(0)},${H - P} ${line(t.nw)} ${x(n - 1)},${H - P}" class="tlarea"/>
+      <polyline points="${line(t.en)}" class="tlen"/>
+      <polyline points="${line(t.nw)}" class="tlme"/>
+      <line id="tlMark" x1="0" x2="0" y1="${P}" y2="${H - P}" class="tlmark"/>
+      <circle id="tlDot" r="3.5" class="tldot"/>
+    </svg>
+    <div class="tllegend"><span><i class="me"></i>ты</span><span><i class="en"></i>самый богатый враг</span></div>
+    <input type="range" id="tlRange" class="tlrange" min="0" max="${n - 1}" step="1" value="${start}" aria-label="Минута игры">
+    <div class="tlstats" id="tlStats"></div>
+    <div class="tlitems" id="tlItems"></div>
+  </section>`;
+}
+function updateTimeline(r, i) {
+  const t = r.tl; if (!t || !$("tl")) return;
+  const n = t.nw.length, W = 300, H = 84, P = 4, max = Math.max(1, ...t.nw, ...t.en);
+  const cx = P + (W - 2 * P) * i / Math.max(1, n - 1), cy = H - P - (H - 2 * P) * t.nw[i] / max;
+  const mk = $("tlMark"), dot = $("tlDot");
+  mk.setAttribute("x1", cx); mk.setAttribute("x2", cx); dot.setAttribute("cx", cx); dot.setAttribute("cy", cy);
+  $("tlMin").textContent = i + ":00";
+  const diff = t.nw[i] - t.en[i], deaths = t.dt.filter(s => s <= i * 60).length;
+  const stat = (v, l, cls) => `<div class="${cls || ""}"><b class="num">${esc(v)}</b><span>${esc(l)}</span></div>`;
+  $("tlStats").innerHTML =
+    stat(fmtGold(t.nw[i]), "нетворс") +
+    stat(sgn(diff), "к лучшему врагу", diff >= 0 ? "up" : "down") +
+    (t.lh ? stat(t.lh[i] ?? "—", "добиваний") : "") +
+    stat(deaths, deaths === 1 ? "смерть" : "смертей") +
+    (t.adv && t.adv[i] != null ? stat(sgn(t.adv[i]), "команда по золоту", t.adv[i] >= 0 ? "up" : "down") : "");
+  const have = r.items.filter(it => it.t <= i * 60), next = r.items.find(it => it.t > i * 60);
+  $("tlItems").innerHTML = (have.length
+      ? `<div class="tlhave">${have.map((it, k) => `<span class="${k === have.length - 1 ? "last" : ""}" title="${esc(itemName(it.k))} · ${mmss(it.t)}">${itemImg(it.k, "timg") || `<em>${esc(itemName(it.k))}</em>`}</span>`).join("")}</div>`
+      : `<p class="hint">Ключевых предметов ещё нет.</p>`) +
+    (next ? `<p class="hint">Дальше: ${esc(itemName(next.k))} на ${mmss(next.t)}</p>` : "");
+}
+$("matchOut").addEventListener("input", e => {
+  if (e.target.id !== "tlRange") return;
+  const g = S.games.find(x => String(x.match_id) === String($("tl")?.dataset.mid));
+  if (g?.rep) updateTimeline(g.rep, +e.target.value);
+});
+
 /* сравнение предметов с другими игроками на этом герое */
 async function fillItems(r) {
   const still = () => viewing === r.match_id || viewing == null;
