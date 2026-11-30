@@ -240,7 +240,7 @@ function filterFold() {
   const opts = [["all", "Все"], ...Object.entries(TYPES).filter(([k]) => k !== "other" || have.has("other"))];
   const cur = S.filter || "all", cp = S.pos || "all";
   const tv = cur === "all" ? "" : TYPES[cur], pv = cp === "all" ? "" : cp;
-  const tg = (id, name, val) => `<button type="button" class="ftog${val ? " set" : ""}" data-ftog="${id}" aria-expanded="${!!fo[id]}">${name}${val ? `<span>${esc(val)}</span>` : ""}<i class="chev" aria-hidden="true"></i></button>`;
+  const tg = (id, name, val) => `<button type="button" class="ftog${val ? " set" : ""}" data-ftog="${id}" aria-expanded="${!!fo[id]}">${name}${val ? `:<span>${esc(val)}</span>` : ""}<i class="chev" aria-hidden="true"></i></button>`;
   return `<div class="frow"><span class="ft">Фильтр</span>${tg("ftype", "Тип", tv)}${tg("fpos", "Позиция", pv)}</div>
     <div class="filter" role="group" aria-label="Тип игр"${fo.ftype ? "" : " hidden"}>${opts.map(([k, n]) => `<button type="button" class="chip" data-f="${k}" aria-pressed="${k === cur}">${esc(n)}</button>`).join("")}</div>
     <div class="filter pos" role="group" aria-label="Позиция"${fo.fpos ? "" : " hidden"}>${[["all", "Все"], ...[1, 2, 3, 4, 5].map(n => [String(n), String(n)])].map(([k, n]) => `<button type="button" class="chip" data-p="${k}" aria-pressed="${k === cp}" title="${k === "all" ? "Все позиции" : esc(ROLES[k])}">${esc(n)}</button>`).join("")}</div>`;

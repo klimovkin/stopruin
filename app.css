@@ -675,3 +675,4 @@ button.back svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-widt
 #gamesFilter .filter[hidden]{display:none}
 #gamesFilter .filter.pos .chip:first-of-type{width:auto;padding:0 11px}
 #gamesFilter{border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:4px}
+.ftog span{margin-left:-2px}
