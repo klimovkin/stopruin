@@ -40,6 +40,7 @@
       <button type="button" class="small" id="syncBtn">Обновить</button>
     </div>
 
+    <div id="focusBox" class="focus" hidden></div>
     <div id="tiltBox" class="tilt" hidden role="status"><div><b></b> Сделай перерыв 15–20 минут: после серии поражений легко начать играть на эмоциях.</div><button type="button" class="icon" id="tiltX" aria-label="Скрыть">✕</button></div>
     <div id="matchOut"></div>
 
@@ -49,14 +50,16 @@
       <div id="recent" class="list"></div>
     </div>
 
-    <details class="block more" id="linkBox">
-      <summary>Разобрать матч по ссылке</summary>
-      <form id="linkForm" class="linkbox" style="margin-top:10px">
+    <details class="fold" data-fold="link" id="linkBox">
+      <summary><span class="ft">Разобрать матч по ссылке</span><span class="fs">любой матч</span><i class="chev" aria-hidden="true"></i></summary>
+      <div class="fb">
+      <form id="linkForm" class="linkbox">
         <label for="link" class="sr">Ссылка на матч</label>
         <input id="link" inputmode="url" autocomplete="off" placeholder="Ссылка или номер матча">
         <button class="primary" type="submit" id="go">Разобрать</button>
       </form>
-      <p class="hint" style="margin-top:8px">Dotabuff, OpenDota, Stratz или номер матча. Подходит и для чужих игр.</p>
+      <p class="hint">Dotabuff, OpenDota, Stratz или номер матча. Подходит и для чужих игр.</p>
+    </div>
     </details>
   </section>
 

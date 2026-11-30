@@ -439,3 +439,67 @@ button.linkbtn{min-height:34px;padding:0 4px;border:0;background:transparent;col
 .heat i.w{background:var(--green);opacity:calc(.3 + var(--a) * .7)}
 .heat i.l{background:var(--bad);opacity:calc(.3 + var(--a) * .7)}
 :root:not([data-style="glass"]) details.sect.block{padding:0}
+
+
+/* ================= Спокойный разбор ================= */
+.report{display:grid;gap:16px;animation:fadein .2s ease}
+@keyframes fadein{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.slide-l .report{animation:slideL .22s ease}
+.slide-r .report{animation:slideR .22s ease}
+@keyframes slideL{from{opacity:0;transform:translateX(24px)}to{opacity:1;transform:none}}
+@keyframes slideR{from{opacity:0;transform:translateX(-24px)}to{opacity:1;transform:none}}
+.head{grid-template-columns:auto 1fr auto;align-items:center}
+.head h2{font-size:21px;font-weight:650;letter-spacing:-.01em}
+.head .sub{font-size:13px;color:var(--mute);margin-top:2px}
+.head .sub b{font-weight:600}
+.verdict{font-size:15px;color:var(--ink);opacity:.9}
+.prob{border-left:0;padding-left:0}
+.prob h3::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--bad);margin:0 8px 2px 0;vertical-align:middle}
+.prob.good h3::before{background:var(--green)}
+.goal{border-left-width:2px}
+
+/* оценка */
+.grade{display:inline-grid;place-items:center;min-width:22px;height:22px;padding:0 5px;border-radius:7px;font-size:13px;font-weight:700;border:1.5px solid currentColor}
+.grade.big{min-width:40px;height:40px;border-radius:12px;font-size:20px}
+.gA,.gB{color:var(--green)}.gC{color:var(--mute)}.gD,.gF{color:var(--bad)}
+
+/* сворачиваемые строки */
+.folds{display:grid;border-top:1px solid var(--line)}
+details.fold{border-bottom:1px solid var(--line)}
+details.fold>summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:12px;padding:14px 0;min-height:52px}
+details.fold>summary::-webkit-details-marker{display:none}
+details.fold>summary:focus-visible{outline:2px solid var(--red);outline-offset:2px;border-radius:8px}
+.fold .ft{font-size:15px;font-weight:550}
+.fold .fs{font-size:13px;color:var(--mute);text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;justify-content:flex-end;align-items:center;gap:6px;min-width:0}
+.fold .chev{width:8px;height:8px;border-right:1.5px solid var(--mute);border-bottom:1.5px solid var(--mute);transform:rotate(-45deg);transition:transform .15s}
+.fold[open] .chev{transform:rotate(45deg)}
+.fold .fb{display:grid;gap:12px;padding:0 0 16px;animation:fadein .18s ease}
+.fold[open] .fs{visibility:hidden}
+.minis{display:inline-flex;gap:3px}
+.minis img,.simg{width:26px;height:19px;border-radius:4px;object-fit:cover;display:block}
+.notebox{min-height:70px;font-size:15px}
+
+/* навигация */
+.rnav{margin:0}
+.rnav .share{margin-left:auto}
+.rnav .share svg{width:20px;height:20px;fill:none;stroke:var(--ink);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+
+/* списки */
+.lr{display:flex;align-items:center;gap:8px}
+.dot{width:8px;height:8px;border-radius:50%;display:block}
+.dot.w{background:var(--green)}.dot.l{background:var(--bad)}
+.allbtn{justify-self:start;margin-top:4px;padding:0}
+
+/* фокус на главном */
+.focus{display:grid;gap:2px;padding:12px 0 4px}
+.focus small{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--red)}
+.focus b{font-size:17px;font-weight:600}
+.focus .hint{font-size:13px}
+
+/* прогресс в сворачиваемых строках */
+#progOut .fold:first-of-type{border-top:1px solid var(--line)}
+#progOut{gap:0}
+@media (prefers-reduced-motion:reduce){.report,.fold .fb{animation:none}}
+
+#linkBox{border-top:1px solid var(--line)}
+.fb .tl{border-top:0;padding-top:0}
