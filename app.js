@@ -65,7 +65,7 @@ function applyUI() {
   if (meta) requestAnimationFrame(() => { meta.content = getComputedStyle(d).backgroundColor || "#050405"; });
 }
 applyUI();
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast("Не удалось сохранить на устройстве"); } };
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast("Не удалось сохранить на устройстве"); } if (window.onSave) window.onSave(); };
 
 let toastT;
 function toast(t) { const el = $("toast"); el.textContent = t; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => el.hidden = true, 2600); }
