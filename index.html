@@ -73,15 +73,16 @@
     <details class="block sect" data-sec="profile">
       <summary><span class="st">Профиль</span><small class="ss" id="accSum"></small><span class="chev" aria-hidden="true"></span></summary>
       <form id="meForm" class="secbody">
-        <label class="f">Аккаунт Dota (ID или ссылка)
-          <input id="acc" autocomplete="off" placeholder="Ссылка Dotabuff / OpenDota / Steam или Friend ID">
-        </label>
         <p class="hint" id="accName"></p>
-        <p class="hint">Чтобы найти себя по нику, очисти поле, сохрани и вернись на вкладку «Разбор».</p>
+        <label class="f">Войти по нику
+          <input id="acc" autocomplete="off" placeholder="Ник в Steam, ссылка на профиль или ID">
+        </label>
+        <div id="meFind" class="list"></div>
         <label class="f">Текущий MMR
           <input id="mmr" type="number" inputmode="numeric" placeholder="Например, 2200">
         </label>
-        <button class="primary" type="submit">Сохранить</button>
+        <button class="primary" type="submit">Найти и сохранить</button>
+        <button type="button" id="logoutBtn" hidden>Отвязать аккаунт</button>
         <p class="hint" id="meMsg" aria-live="polite"></p>
       </form>
     </details>

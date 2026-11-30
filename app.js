@@ -706,14 +706,12 @@ function linkAccount(id, name) {
   toast(name ? `Привязал: ${name}` : "Аккаунт привязан");
   renderList(); sync(true);
 }
-$("findForm").addEventListener("submit", async e => {
-  e.preventDefault();
-  const raw = $("findInput").value.trim(); if (!raw) return;
+async function findPlayers(raw, out, onDirect) {
   const direct = parseAccount(raw);
-  if (direct) { linkAccount(direct); return; }
+  if (direct) { out.innerHTML = ""; onDirect(direct); return; }
   const vanity = raw.match(/steamcommunity\.com\/id\/([^/?#]+)/);
   const q = vanity ? vanity[1] : raw;
-  const out = $("findOut"); out.innerHTML = `<div class="loading">Ищу «${esc(q)}»…</div>`;
+  out.innerHTML = `<div class="loading">Ищу «${esc(q)}»…</div>`;
   try {
     const list = (await getJSON(`${API}/search?q=${encodeURIComponent(q)}`)).filter(x => x.account_id).slice(0, 8);
     if (!list.length) { out.innerHTML = `<div class="notice">Никого не нашёл. Попробуй точный ник из Steam или ссылку на профиль Dotabuff.</div>`; return; }
@@ -723,6 +721,10 @@ $("findForm").addEventListener("submit", async e => {
       return `<button type="button" class="item" data-acc="${esc(x.account_id)}" data-name="${esc(x.personaname)}">${av}<div><b>${esc(x.personaname)}</b><small>${esc(last)} · ID ${esc(x.account_id)}</small></div><span class="hint">›</span></button>`;
     }).join("");
   } catch (err) { out.innerHTML = `<div class="notice">${err.code === "rate" ? "OpenDota просит подождать минуту." : "Поиск не сработал. Проверь интернет."}</div>`; }
+}
+$("findForm").addEventListener("submit", e => {
+  e.preventDefault();
+  const raw = $("findInput").value.trim(); if (raw) findPlayers(raw, $("findOut"), id => linkAccount(id));
 });
 $("findOut").addEventListener("click", e => { const b = e.target.closest("[data-acc]"); if (b) { $("findOut").innerHTML = ""; $("findInput").value = ""; linkAccount(b.dataset.acc, b.dataset.name); } });
 
@@ -1303,15 +1305,21 @@ $("settings").addEventListener("change", e => {
 });
 function renderMe() {
   renderSettings();
-  $("accSum").textContent = S.account ? (S.nick || "ID " + S.account) : "Не привязан"; $("acc").value = S.account || ""; $("accName").textContent = S.account ? (S.nick ? `Привязан: ${S.nick}` : `Привязан ID ${S.account}`) : "Не привязан"; $("mmr").value = S.mmr || ""; $("meMsg").textContent = ""; }
+  $("accSum").textContent = S.account ? (S.nick || "ID " + S.account) : "Не привязан"; $("acc").value = ""; $("meFind").innerHTML = ""; $("logoutBtn").hidden = !S.account; $("accName").innerHTML = S.account ? `Вошёл как <b>${esc(S.nick || "ID " + S.account)}</b>` : "Аккаунт не привязан"; $("mmr").value = S.mmr || ""; $("meMsg").textContent = ""; }
+function setMeAccount(id, name) {
+  if (String(id) !== S.account) { S.account = String(id); S.nick = name || null; lastSync = 0; save(); renderList(); sync(true); }
+  else if (name) { S.nick = name; save(); }
+  renderMe(); toast(`Вошёл: ${name || "ID " + id}`);
+}
 $("meForm").addEventListener("submit", e => {
   e.preventDefault();
   const raw = $("acc").value.trim();
-  if (raw) { const id = parseAccount(raw); if (!id) { $("meMsg").textContent = "Не понял ссылку. Вставь ссылку на профиль Dotabuff или OpenDota, или Friend ID из игры."; return; } if (id !== S.account) S.nick = null; S.account = id; }
-  else { S.account = null; S.nick = null; }
-  const mm = parseInt($("mmr").value, 10); S.mmr = Number.isFinite(mm) ? mm : null;
-  save(); lastSync = 0; $("meMsg").textContent = S.account ? `Сохранено. Твой ID: ${S.account}` : "Сохранено"; toast("Сохранено");
+  if (raw) findPlayers(raw, $("meFind"), id => setMeAccount(id));
+  const mm = parseInt($("mmr").value, 10), nm = Number.isFinite(mm) ? mm : null;
+  if (nm !== S.mmr) { S.mmr = nm; save(); if (!raw) toast("Сохранено"); }
 });
+$("meFind").addEventListener("click", e => { const b = e.target.closest("[data-acc]"); if (b) setMeAccount(b.dataset.acc, b.dataset.name); });
+$("logoutBtn").onclick = () => { if (!confirm("Отвязать аккаунт? Разобранные игры останутся на устройстве.")) return; S.account = null; S.nick = null; save(); renderMe(); renderList(); toast("Аккаунт отвязан"); };
 $("exportBtn").onclick = async () => {
   const code = btoa(unescape(encodeURIComponent(JSON.stringify(S))));
   const ta = $("ioText"); ta.hidden = false; ta.value = code;
