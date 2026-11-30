@@ -32,7 +32,7 @@ function applyUI() {
   if (u.theme === "auto") delete d.dataset.theme; else d.dataset.theme = u.theme;
   d.dataset.style = u.style; d.dataset.accent = u.accent; d.dataset.density = u.density; d.dataset.font = u.font;
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.content = getComputedStyle(d).getPropertyValue("--bg").trim() || "#161112";
+  if (meta) requestAnimationFrame(() => { meta.content = getComputedStyle(d).backgroundColor || "#050405"; });
 }
 applyUI();
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast("Не удалось сохранить на устройстве"); } };
