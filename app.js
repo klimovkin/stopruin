@@ -14,7 +14,7 @@ const KEY = "carry-coach-app-v1";
 let S = { account: null, mmr: null, pool: DEFAULT_POOL.slice(), done: {}, focus: [], games: [] };
 try { const o = JSON.parse(localStorage.getItem(KEY) || "null"); if (o && typeof o === "object") S = Object.assign(S, o); } catch (e) {}
 /* ---------- настройки интерфейса ---------- */
-const UI_DEF = { style: "flat", theme: "auto", hue: 3, font: "normal", kpis: null, show: {} };
+const UI_DEF = { style: "flat", theme: "auto", acc: 43, font: "normal", kpis: null, show: {} };
 S.ui = Object.assign({}, UI_DEF, S.ui || {}); S.ui.show = Object.assign({}, S.ui.show || {});
 const SHOW = [
   ["posrow", "Выбор позиции", "Разбор матча"], ["verdict", "Итог одной фразой", "Разбор матча"], ["kpis", "Показатели", "Разбор матча"],
@@ -26,15 +26,37 @@ const SHOW = [
 ];
 const on = k => S.ui.show[k] !== false;
 const KPIS = { kda: "KDA", lh10: "Добивания к 10:00", lh: "Добивания всего", dn: "Денаи", gpm: "GPM", xpm: "XPM", nw: "Нетворс", hd: "Урон по героям", td: "Урон по вышкам", obs: "Обсерверы", sen: "Сентри", tf: "Участие в драках", stk: "Стаки" };
-const PRESETS = [3, 25, 48, 140, 175, 215, 268, 320];
+/* цвет акцента: ползунок 0…440 — чёрный (0) → все оттенки (40…400) → белый (440) */
 const OLD_ACCENT = { red: 3, blue: 215, green: 140, purple: 268, orange: 25 };
-if (S.ui.accent) S.ui.hue = OLD_ACCENT[S.ui.accent] ?? S.ui.hue;
-delete S.ui.accent; delete S.ui.density;
-const hueName = h => { h = ((+h % 360) + 360) % 360; return h < 15 || h >= 345 ? "красный" : h < 40 ? "оранжевый" : h < 65 ? "жёлтый" : h < 160 ? "зелёный" : h < 195 ? "бирюзовый" : h < 250 ? "синий" : h < 290 ? "фиолетовый" : "розовый"; };
+if (S.ui.accent) S.ui.acc = (OLD_ACCENT[S.ui.accent] ?? 3) + 40;
+if (S.ui.hue != null) S.ui.acc = +S.ui.hue + 40;
+if (S.ui.acc == null) S.ui.acc = 43;
+delete S.ui.accent; delete S.ui.density; delete S.ui.hue;
+function accHSL(v, dark) {
+  v = Math.max(0, Math.min(440, +v || 0));
+  const S0 = dark ? 88 : 68, L0 = dark ? 60 : 43;
+  if (v < 40) { const t = v / 40; return [0, S0 * t, (dark ? 18 : 6) + (L0 - (dark ? 18 : 6)) * t]; }
+  if (v > 400) { const t = (v - 400) / 40; return [0, S0 * (1 - t), L0 + ((dark ? 97 : 92) - L0) * t]; }
+  return [v - 40, S0, L0];
+}
+function textOn([h, s, l]) {
+  s /= 100; l /= 100;
+  const f = n => { const k = (n + h / 30) % 12, a = s * Math.min(l, 1 - l); return l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); };
+  const lin = c => c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  const Y = 0.2126 * lin(f(0)) + 0.7152 * lin(f(8)) + 0.0722 * lin(f(4));
+  return Y > 0.4 ? "#141414" : "#ffffff";
+}
+const hsl = ([h, s, l]) => `hsl(${h.toFixed(0)} ${s.toFixed(0)}% ${l.toFixed(0)}%)`;
+const accName = v => { v = +v; if (v < 12) return "чёрный"; if (v < 40) return "тёмный"; if (v > 428) return "белый"; if (v > 400) return "светлый"; const h = v - 40; return h < 15 || h >= 345 ? "красный" : h < 40 ? "оранжевый" : h < 65 ? "жёлтый" : h < 160 ? "зелёный" : h < 195 ? "бирюзовый" : h < 250 ? "синий" : h < 290 ? "фиолетовый" : "розовый"; };
+function setAccent(v) {
+  const st = document.documentElement.style, l = accHSL(v, false), d = accHSL(v, true);
+  st.setProperty("--acc-l", hsl(l)); st.setProperty("--acc-d", hsl(d));
+  st.setProperty("--on-l", textOn(l)); st.setProperty("--on-d", textOn(d));
+}
 function applyUI() {
   const d = document.documentElement, u = S.ui;
   if (u.theme === "auto") delete d.dataset.theme; else d.dataset.theme = u.theme;
-  d.dataset.style = u.style; d.dataset.font = u.font; d.style.setProperty("--hue", String(+u.hue || 0));
+  d.dataset.style = u.style; d.dataset.font = u.font; setAccent(u.acc);
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) requestAnimationFrame(() => { meta.content = getComputedStyle(d).backgroundColor || "#050405"; });
 }
@@ -631,7 +653,7 @@ function renderSettings() {
   const groups = {}; SHOW.forEach(([k, n, g]) => (groups[g] = groups[g] || []).push([k, n]));
   const kCustom = !!(u.kpis && u.kpis.length);
   const THEMES = { auto: "Как в системе", dark: "Тёмная", light: "Светлая" };
-  const lookSum = [u.style === "glass" ? "Liquid Glass" : null, THEMES[u.theme], hueName(u.hue), u.font !== "normal" ? ({ small: "мелкий текст", large: "крупный текст" })[u.font] : null].filter(Boolean).join(" · ");
+  const lookSum = [u.style === "glass" ? "Liquid Glass" : null, THEMES[u.theme], accName(u.acc), u.font !== "normal" ? ({ small: "мелкий текст", large: "крупный текст" })[u.font] : null].filter(Boolean).join(" · ");
   const kSum = kCustom ? u.kpis.map(k => KPIS[k]).join(", ") : "Авто по позиции";
   const gid = { "Разбор матча": "rep", "Списки игр": "lists", "Вкладка «Матчи»": "games" };
   $("settings").innerHTML =
@@ -639,8 +661,7 @@ function renderSettings() {
       <div class="f"><span>Стиль</span>${seg("style", { flat: "Обычный", glass: "Liquid Glass" })}</div>
       <div class="f"><span>Тема</span>${seg("theme", THEMES)}</div>
       <div class="f"><span>Цвет акцента</span><div class="huebox">
-        <div class="huerow"><span class="huedot" aria-hidden="true"></span><input type="range" class="hue" id="hueRange" min="0" max="359" step="1" value="${+u.hue || 0}" aria-label="Оттенок акцента"></div>
-        <div class="swatches">${PRESETS.map(h => `<button type="button" class="sw" data-hue="${h}" style="background:hsl(${h} 78% 50%)" aria-pressed="${+u.hue === h}" aria-label="${esc(hueName(h))}" title="${esc(hueName(h))}"></button>`).join("")}</div>
+        <div class="huerow"><span class="huedot" aria-hidden="true"></span><input type="range" class="hue" id="hueRange" min="0" max="440" step="1" value="${+u.acc}" aria-label="Цвет акцента: от чёрного через все цвета к белому"></div>
       </div></div>
       <div class="f"><span>Размер текста</span>${seg("font", { small: "Мелкий", normal: "Обычный", large: "Крупный" })}</div>`) +
     sec("kpi", "Показатели в разборе", kSum, `
@@ -665,8 +686,6 @@ $("settings").addEventListener("click", e => {
     else S.ui[key] = v;
     save(); applyUI(); renderSettings(); return;
   }
-  const hb = e.target.closest("[data-hue]");
-  if (hb) { S.ui.hue = +hb.dataset.hue; save(); applyUI(); renderSettings(); return; }
   const k = e.target.closest("[data-kpi]");
   if (k) {
     const list = S.ui.kpis || [], key = k.dataset.kpi, i = list.indexOf(key);
@@ -677,9 +696,9 @@ $("settings").addEventListener("click", e => {
 });
 $("settings").addEventListener("input", e => {
   if (e.target.id !== "hueRange") return;
-  S.ui.hue = +e.target.value; document.documentElement.style.setProperty("--hue", e.target.value);
-  const sm = e.target.closest("details.sect")?.querySelector(".ss"); if (sm) sm.textContent = sm.textContent.replace(/красный|оранжевый|жёлтый|зелёный|бирюзовый|синий|фиолетовый|розовый/, hueName(S.ui.hue));
-  document.querySelectorAll("#settings [data-hue]").forEach(b => b.setAttribute("aria-pressed", String(+b.dataset.hue === S.ui.hue)));
+  S.ui.acc = +e.target.value; setAccent(S.ui.acc);
+  const sm = e.target.closest("details.sect")?.querySelector(".ss");
+  if (sm) sm.textContent = [S.ui.style === "glass" ? "Liquid Glass" : null, { auto: "Как в системе", dark: "Тёмная", light: "Светлая" }[S.ui.theme], accName(S.ui.acc), S.ui.font !== "normal" ? ({ small: "мелкий текст", large: "крупный текст" })[S.ui.font] : null].filter(Boolean).join(" · ");
 });
 $("settings").addEventListener("change", e => {
   if (e.target.id === "hueRange") { save(); applyUI(); return; }
