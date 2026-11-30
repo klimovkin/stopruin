@@ -532,3 +532,10 @@ button.back svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-widt
 .askform .send svg{width:20px;height:20px;fill:none;stroke:var(--onred);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
 [data-style="glass"] .msg.bot{background:var(--glass-in);border:1px solid var(--glass-edge)}
 @media (prefers-reduced-motion:reduce){.msg,.typing i{animation:none}}
+
+/* вопросы помощнику — списком сверху вниз */
+.qchips{display:grid;gap:0;overflow:visible;margin:0;padding:0;border-top:1px solid var(--line)}
+.qchip{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;min-height:48px;padding:0;border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;font-size:15px;text-align:left;white-space:normal;color:var(--ink)}
+.qchip::after{content:"";flex:none;width:7px;height:7px;border-right:1.5px solid var(--mute);border-top:1.5px solid var(--mute);transform:rotate(45deg)}
+.qchip.used{color:var(--mute)}
+.qchip.used::after{border-color:transparent}

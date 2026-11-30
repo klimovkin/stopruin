@@ -963,12 +963,10 @@ function renderAsk(r) {
   const box = $("ask"); askReport = r;
   if (!on("assistant")) { box.innerHTML = ""; return; }
   box.innerHTML = `<div class="sect-t">Помощник</div>
-    <div class="chat" id="chatLog"><div class="msg bot">Спроси что угодно о своих играх — или выбери вопрос ниже.</div></div>
-    <div class="qchips" id="qchips">${askChips(r).map(q => `<button type="button" class="qchip" data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div>
-    <form id="askForm" class="askform"><input id="askInput" autocomplete="off" enterkeyhint="send" placeholder="Например: как мне играть на Riki?" aria-label="Вопрос помощнику"><button type="submit" class="send" aria-label="Отправить"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button></form>`;
+    <div class="chat" id="chatLog"><div class="msg bot">Выбери вопрос — я отвечу по твоим играм.</div></div>
+    <div class="qchips" id="qchips">${askChips(r).map(q => `<button type="button" class="qchip" data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div>`;
 }
-$("ask").addEventListener("click", e => { const b = e.target.closest("[data-q]"); if (b) askQ(b.dataset.q); });
-$("ask").addEventListener("submit", e => { e.preventDefault(); const i = $("askInput"); const q = i.value.trim(); if (q) { i.value = ""; askQ(q); } });
+$("ask").addEventListener("click", e => { const b = e.target.closest("[data-q]"); if (!b || b.disabled) return; b.disabled = true; b.classList.add("used"); askQ(b.dataset.q); });
 function askQ(q) {
   const log = $("chatLog"); if (!log) return;
   log.insertAdjacentHTML("beforeend", `<div class="msg me">${esc(q)}</div><div class="msg bot typing"><i></i><i></i><i></i></div>`);
