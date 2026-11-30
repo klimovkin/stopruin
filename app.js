@@ -1,13 +1,13 @@
 (() => {
 "use strict";
-const { DIRS, PROBLEMS, HERO_TIPS, CORE, DEFAULT_POOL, STEAM64 } = window.CC_DATA;
+const { ROLES, PROBLEMS, HERO_TIPS, CORE, DEFAULT_POOL, STEAM64 } = window.CC_DATA;
+const ANALYSIS_V = 2;
 const API = "https://api.opendota.com/api";
 const IMG = n => `https://cdn.cloudflare.steamstatic.com/apps/dota2/images/dota_react/heroes/${n}.png`;
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
 const mmss = s => { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
 const plural = (n, a, b, c) => { const m10 = n % 10, m100 = n % 100; return n + " " + (m10 === 1 && m100 !== 11 ? a : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? b : c); };
-const actName = id => { const [d, i] = id.split("-").map(Number); return DIRS[d]?.a[i] || id; };
 
 /* ---------- хранилище на устройстве ---------- */
 const KEY = "carry-coach-app-v1";
@@ -55,13 +55,12 @@ function parseAccount(s) {
 }
 
 /* ---------- вкладки ---------- */
-const TITLES = { match: "Разбор", games: "Матчи", plan: "План", me: "Профиль" };
+const TITLES = { match: "Разбор", games: "Матчи", me: "Профиль" };
 function show(tab) {
   document.querySelectorAll(".view").forEach(v => v.hidden = v.id !== "tab-" + tab);
   document.querySelectorAll(".tabs button").forEach(b => { if (b.dataset.tab === tab) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
   $("title").textContent = TITLES[tab];
   if (tab === "games") renderGames();
-  if (tab === "plan") renderPlan();
   if (tab === "me") renderMe();
   if (tab === "match") { renderHome(); sync(); }
   window.scrollTo(0, 0);
@@ -85,24 +84,55 @@ function typeLabel(lobby, mode) {
   return MODES[mode] ? `${name} · ${MODES[mode]}` : name;
 }
 const gType = g => gameType(g.lobby, g.mode);
-const byFilter = list => !S.filter || S.filter === "all" ? list : list.filter(g => gType(g) === S.filter);
+const byFilter = list => list.filter(g => (!S.filter || S.filter === "all" || gType(g) === S.filter) && (!S.pos || S.pos === "all" || String(g.pos) === S.pos));
 function filterBar() {
   const have = new Set(S.games.map(gType).filter(Boolean));
   const opts = [["all", "Все"], ...Object.entries(TYPES).filter(([k]) => k !== "other" || have.has("other"))];
-  const cur = S.filter || "all";
-  return `<div class="filter" role="group" aria-label="Тип игр">${opts.map(([k, n]) => `<button type="button" class="chip" data-f="${k}" aria-pressed="${k === cur}">${esc(n)}</button>`).join("")}</div>`;
+  const cur = S.filter || "all", cp = S.pos || "all";
+  return `<div class="filter" role="group" aria-label="Тип игр">${opts.map(([k, n]) => `<button type="button" class="chip" data-f="${k}" aria-pressed="${k === cur}">${esc(n)}</button>`).join("")}</div>
+    <div class="filter pos" role="group" aria-label="Позиция"><span class="hint">Позиция</span>${[["all", "Все"], ...[1, 2, 3, 4, 5].map(n => [String(n), String(n)])].map(([k, n]) => `<button type="button" class="chip" data-p="${k}" aria-pressed="${k === cp}" title="${k === "all" ? "Все позиции" : esc(ROLES[k])}">${esc(n)}</button>`).join("")}</div>`;
 }
 document.addEventListener("click", e => {
-  const b = e.target.closest("[data-f]"); if (!b) return;
-  S.filter = b.dataset.f; save();
+  const b = e.target.closest("[data-f],[data-p]"); if (!b) return;
+  if (b.dataset.f) S.filter = b.dataset.f; else S.pos = b.dataset.p;
+  save();
   if (!$("tab-games").hidden) renderGames(); else { viewing = null; renderHome(); }
 });
+const posTag = g => g.pos ? `Поз. ${g.pos}` : "";
 
 /* ================= АНАЛИЗ МАТЧА ================= */
-function analyze(m, p) {
+/* позиция: оценка OpenDota, иначе по линии и добиваниям, иначе по нетворсу */
+function detectPos(m, p) {
+  if ([1, 2, 3, 4, 5].includes(p.position_est)) return { pos: p.position_est, sure: true };
+  const team = m.players.filter(x => x.isRadiant === p.isRadiant);
+  if (p.lane_role && team.every(x => x.lane_role)) {
+    if (p.lane_role === 2) return { pos: 2, sure: true };
+    if (p.lane_role === 1 || p.lane_role === 3) {
+      const same = team.filter(x => x.lane_role === p.lane_role).sort((a, b) => (b.last_hits || 0) - (a.last_hits || 0));
+      const core = same[0] === p;
+      return { pos: p.lane_role === 1 ? (core ? 1 : 5) : (core ? 3 : 4), sure: true };
+    }
+  }
+  const rank = team.slice().sort((a, b) => (b.net_worth || 0) - (a.net_worth || 0)).indexOf(p) + 1;
+  return { pos: Math.min(5, Math.max(1, rank)), sure: false };
+}
+/* пороги по позициям */
+const RULES = {
+  1: { lh: 40, lhGood: 55, lhGoal: 45, lane: -800, deaths: 8, dpm: 0.22, early: 2, gpm: 0.3, tf: 0.35, nwMax: 1 },
+  2: { lh: 35, lhGood: 50, lhGoal: 40, lane: -800, deaths: 8, dpm: 0.22, early: 2, gpm: 0.3, tf: 0.45, nwMax: 2 },
+  3: { lh: 15, lhGood: 30, lhGoal: 20, lane: -1200, deaths: 10, dpm: 0.28, early: 2, gpm: 0.25, tf: 0.5 },
+  4: { deaths: 12, dpm: 0.32, early: 3, tf: 0.55, sup: true },
+  5: { deaths: 12, dpm: 0.32, early: 3, tf: 0.55, sup: true }
+};
+const dLH = n => plural(n, "добивание", "добивания", "добиваний");
+const dDeath = n => plural(n, "смерть", "смерти", "смертей");
+
+function analyze(m, p, forcePos) {
   const dur = m.duration, mins = dur / 60;
   const win = p.isRadiant === m.radiant_win;
   const turbo = m.game_mode === 23;
+  const det = forcePos ? { pos: forcePos, sure: true } : detectPos(m, p);
+  const pos = det.pos, R = RULES[pos];
   const team = m.players.filter(x => x.isRadiant === p.isRadiant);
   const enemy = m.players.filter(x => x.isRadiant !== p.isRadiant);
   const parsed = Array.isArray(p.lh_t) && p.lh_t.length > 0;
@@ -120,12 +150,13 @@ function analyze(m, p) {
   const earlyDeaths = dlog.filter(d => d.time < 600);
   const lateDeathsNoBB = dlog.filter(d => d.time > 1800).length && !(p.buyback_count > 0) && !win ? dlog.filter(d => d.time > 1800) : [];
   const fpt = p.first_purchase_time || {};
-  const bkb = fpt.black_king_bar ?? null;
   const items = Object.entries(fpt).filter(([k]) => CORE[k]).sort((a, b) => a[1] - b[1]).map(([k, t]) => ({ k, n: CORE[k], t }));
+  const obs = p.obs_placed ?? null, sen = p.sen_placed ?? null;
+  const dewards = p.observer_kills ?? null, stacks = p.camps_stacked ?? null;
+  const runes = typeof p.rune_pickups === "number" ? p.rune_pickups : null;
 
-  /* провалы в фарме: минуты после 10-й, где золота пришло меньше 45% от среднего темпа */
   let idle = [];
-  if (parsed && p.gold_t?.length > 12) {
+  if (parsed && p.gold_t?.length > 12 && (pos === 1 || pos === 2)) {
     const gt = p.gold_t, gains = [];
     for (let i = 11; i < gt.length; i++) gains.push({ min: i, g: gt[i] - gt[i - 1] });
     const avg = gains.reduce((s, x) => s + x.g, 0) / (gains.length || 1);
@@ -140,65 +171,90 @@ function analyze(m, p) {
   const idleMin = idle.reduce((s, r) => s + (r.to - r.from), 0);
   const tf = typeof p.teamfight_participation === "number" ? p.teamfight_participation : null;
 
-  /* проблемы с весом */
   const probs = [], goods = [];
-  const add = (id, w, why) => probs.push({ id, w, t: PROBLEMS[id].t, why, fix: PROBLEMS[id].fix });
-  if (lh10 != null) {
-    if (lh10 < 40) add("lh", 9 - lh10 / 10, `${plural(lh10, "добивание", "добивания", "добиваний")} к 10:00. Цель для керри — 45+, у хороших игроков 55–70.`);
-    else if (lh10 >= 55) goods.push(`${plural(lh10, "добивание", "добивания", "добиваний")} к 10:00 — отличная линия.`);
+  const add = (id, w, why) => probs.push({ id, w, t: PROBLEMS[id].t, why });
+
+  /* линия и фарм — для коров */
+  if (!R.sup && lh10 != null) {
+    if (lh10 < R.lh) add("lh", 9 - lh10 / 10, `${dLH(lh10)} к 10:00. Для позиции ${pos} цель — ${R.lhGoal}+.`);
+    else if (lh10 >= R.lhGood) goods.push(`${dLH(lh10)} к 10:00 — отличная линия.`);
   }
-  if (laneDiff != null && laneDiff < -800) add("lane", 6 + Math.min(3, -laneDiff / 1000), `К 10:00 у тебя на ${Math.abs(laneDiff)} золота меньше, чем у ${heroName(laneTop.hero_id)} на твоей линии.`);
-  else if (laneDiff != null && laneDiff > 800) goods.push(`Выиграл линию: +${laneDiff} золота к 10:00 против ${heroName(laneTop.hero_id)}.`);
-  if (earlyDeaths.length >= 2) add("early", 6 + earlyDeaths.length, `${plural(earlyDeaths.length, "смерть", "смерти", "смертей")} до 10:00 (${earlyDeaths.map(d => mmss(d.time)).join(", ")}). Каждая — минус ~1 минута фарма и отданное золото.`);
+  if (!R.sup && laneDiff != null && laneDiff < R.lane) add("lane", 6 + Math.min(3, -laneDiff / 1000), `К 10:00 у тебя на ${Math.abs(laneDiff)} золота меньше, чем у ${heroName(laneTop.hero_id)} на твоей линии.`);
+  else if (!R.sup && laneDiff != null && laneDiff > 800) goods.push(`Выиграл линию: +${laneDiff} золота к 10:00 против ${heroName(laneTop.hero_id)}.`);
+
+  /* смерти — для всех, с разными порогами */
+  if (earlyDeaths.length >= R.early) add("early", 6 + earlyDeaths.length, `${dDeath(earlyDeaths.length)} до 10:00 (${earlyDeaths.map(d => mmss(d.time)).join(", ")}).`);
   const dpm = deaths / Math.max(mins, 1);
-  if ((deaths >= 8 || dpm > 0.22) && deaths - earlyDeaths.length >= 3) add("deaths", 5 + deaths / 2, `${plural(deaths, "смерть", "смерти", "смертей")} за ${Math.round(mins)} мин. Керри с таким количеством смертей не успевает выйти на свой тайминг.`);
-  else if (deaths <= 3 && mins > 25) goods.push(`Всего ${plural(deaths, "смерть", "смерти", "смертей")} за ${Math.round(mins)} мин.`);
+  if ((deaths >= R.deaths || dpm > R.dpm) && deaths - earlyDeaths.length >= 3) add("deaths", 5 + deaths / 2, `${dDeath(deaths)} за ${Math.round(mins)} мин. С таким количеством смертей команда играет вчетвером.`);
+  else if (deaths <= 3 && mins > 25) goods.push(`Всего ${dDeath(deaths)} за ${Math.round(mins)} мин.`);
+
   const gp = pct("gold_per_min");
-  if (turbo) {}
-  else if (gp != null && gp < 0.3) add("gpm", 5 + (0.3 - gp) * 10, `GPM ${p.gold_per_min} — хуже, чем в ${Math.round((1 - gp) * 100)}% игр на этом герое.`);
-  else if (gp != null && gp >= 0.7) goods.push(`GPM ${p.gold_per_min} — лучше, чем в ${Math.round(gp * 100)}% игр на этом герое.`);
+  if (!R.sup && !turbo) {
+    if (gp != null && gp < R.gpm) add("gpm", 5 + (R.gpm - gp) * 10, `GPM ${p.gold_per_min} — хуже, чем в ${Math.round((1 - gp) * 100)}% игр на этом герое.`);
+    else if (gp != null && gp >= 0.7) goods.push(`GPM ${p.gold_per_min} — лучше, чем в ${Math.round(gp * 100)}% игр на этом герое.`);
+  }
   if (idleMin >= 3) add("idle", 4 + idleMin / 2, `Провалы в фарме: ${idle.map(r => r.from + "–" + r.to + " мин").join(", ")}. В это время золото почти не шло.`);
-  if (nwRank > 1 && mins > 20) add("poor", 3 + nwRank, `По нетворсу ты ${nwRank}-й в команде. Керри обычно должен быть первым.`);
-  if (tf != null && mins > 25) {
-    if (tf < 0.35) add("fights", 3, `Участие в драках ${Math.round(tf * 100)}%. Возможно, фармил, когда команда дралась без тебя.`);
-    else if (tf > 0.8 && gp != null && gp < 0.4) add("chase", 4, `Участие в драках ${Math.round(tf * 100)}%, а фарма мало. Керри не обязан идти в каждую драку.`);
+  if (R.nwMax && nwRank > R.nwMax && mins > 20) add("poor", 3 + nwRank, `По нетворсу ты ${nwRank}-й в команде. Для позиции ${pos} нормально быть ${R.nwMax === 1 ? "первым" : "в первой двойке"}.`);
+  if (R.sup && nwRank <= 2 && mins > 20) add("farmsup", 5, `По нетворсу ты ${nwRank}-й в команде. Саппорт с таким фармом забирает золото у коров.`);
+
+  /* драки */
+  if (tf != null && mins > 20) {
+    if (tf < R.tf) add("fights", pos === 1 ? 3 : 5, `Участие в драках ${Math.round(tf * 100)}%. Для позиции ${pos} нормально от ${Math.round(R.tf * 100)}%.`);
+    else if (pos === 1 && tf > 0.8 && gp != null && gp < 0.4) add("chase", 4, `Участие в драках ${Math.round(tf * 100)}%, а фарма мало. Керри не обязан идти в каждую драку.`);
+    else if (tf >= 0.75 && pos !== 1) goods.push(`Участие в драках ${Math.round(tf * 100)}% — ты был там, где нужно.`);
   }
   const hd = pct("hero_damage_per_min");
-  if (hd != null && hd < 0.2 && mins > 25) add("damage", 3, "Урон по героям ниже, чем в 80% игр на этом герое.");
+  if (!R.sup && hd != null && hd < 0.2 && mins > 25) add("damage", 3, "Урон по героям ниже, чем в 80% игр на этом герое.");
   const td = pct("tower_damage");
-  if (td != null && td < 0.2 && !win && mins > 25) add("towers", 3, "Урон по вышкам ниже, чем в 80% игр на этом герое. Выигранные драки не превращались в вышки.");
-  if (lateDeathsNoBB.length) add("buyback", 4, `Смерти после 30 минуты без байбэка: ${lateDeathsNoBB.map(d => mmss(d.time)).join(", ")}.`);
+  if (!R.sup && td != null && td < 0.2 && !win && mins > 25) add("towers", 3, "Урон по вышкам ниже, чем в 80% игр на этом герое. Выигранные драки не превращались в вышки.");
+  if (!R.sup && lateDeathsNoBB.length) add("buyback", 4, `Смерти после 30 минуты без байбэка: ${lateDeathsNoBB.map(d => mmss(d.time)).join(", ")}.`);
+
+  /* мид: руны */
+  if (pos === 2 && parsed && !turbo && runes != null && mins > 15 && runes < mins / 5) add("runes", 2, `Подобрано рун: ${runes} за ${Math.round(mins)} мин. Мидер должен контролировать руны.`);
+
+  /* саппорты: обзор, стаки */
+  if (R.sup && parsed && mins > 15 && obs != null) {
+    const need = pos === 5 ? Math.max(2, Math.floor(mins / 5)) : Math.max(2, Math.floor(mins / 7));
+    const got = pos === 5 ? obs : obs + (sen || 0) / 2;
+    if (got < need) add("wards", 7, `Поставлено ${obs} обсерверов и ${sen ?? 0} сентри за ${Math.round(mins)} мин. Для позиции ${pos} нормально от ${need} обсерверов.`);
+    else if (obs >= need * 1.4) goods.push(`${obs} обсерверов и ${sen ?? 0} сентри — хороший обзор.`);
+  }
+  if (R.sup && parsed && mins > 25 && dewards === 0) add("deward", 2, "Ни одного снятого вражеского варда за игру.");
+  if (R.sup && parsed && mins > 20 && stacks === 0) add("stacks", 2, "Ни одного застаканного лагеря за игру.");
+  else if (R.sup && stacks >= 3) goods.push(`Застакано лагерей: ${stacks}.`);
 
   probs.sort((a, b) => b.w - a.w);
   const top = probs.slice(0, 3);
 
-  /* цель на следующую игру */
   let goal = null;
-  if (top[0]) {
-    const id = top[0].id;
-    goal = {
-      lh: `${Math.max(45, (lh10 || 0) + 10)} добиваний к 10:00`,
-      lane: "Ни одной смерти до 10:00 и 45+ добиваний",
-      early: "Ни одной смерти до 10:00",
-      deaths: `Не больше ${Math.max(3, Math.round(deaths / 2))} смертей за игру`,
-      gpm: `GPM выше ${Math.round((p.gold_per_min || 400) * 1.15)}`,
-      idle: "Ни одной минуты без дела после 10:00: линия → лес → линия",
-      poor: "Быть первым по нетворсу в команде к 20:00",
-      fights: "Приходить на драки, когда команда начинает их у Рошана или вышек",
-      chase: "Фармить, пока нет главного предмета, и не идти в драки без него",
-      damage: "Бить с края драки, но бить: держи атаку по героям",
-      towers: "После каждой выигранной драки — вышка",
-      buyback: "После 30 минуты всегда держать золото на байбэк"
-    }[id];
-  }
+  if (top[0]) goal = {
+    lh: `${Math.max(R.lhGoal || 0, (lh10 || 0) + 8)} добиваний к 10:00`,
+    lane: "Ни одной смерти до 10:00 и ровная линия по золоту",
+    early: "Ни одной смерти до 10:00",
+    deaths: `Не больше ${Math.max(3, Math.round(deaths / 2))} смертей за игру`,
+    gpm: `GPM выше ${Math.round((p.gold_per_min || 400) * 1.15)}`,
+    idle: "Ни одной минуты без дела после 10:00",
+    poor: pos === 1 ? "Быть первым по нетворсу в команде к 20:00" : "Быть в первой двойке по нетворсу к 20:00",
+    farmsup: "Не забирать волны и лес у коров",
+    fights: `Участие в драках от ${Math.round((R.tf || 0.5) * 100)}%`,
+    chase: "Фармить, пока нет главного предмета",
+    damage: "Использовать все скиллы в каждой драке",
+    towers: "После каждой выигранной драки — вышка",
+    buyback: "После 30 минуты всегда держать золото на байбэк",
+    runes: "Брать каждую руну силы с 6:00",
+    wards: `Поставить не меньше ${pos === 5 ? Math.max(3, Math.floor(mins / 5)) : Math.max(2, Math.floor(mins / 7))} обсерверов`,
+    deward: "Снять хотя бы 2 вражеских варда",
+    stacks: "Застакать 3 лагеря до 15 минуты"
+  }[top[0].id];
 
   const verdict = !parsed ? "Матч без подробных данных, поэтому разбор неполный."
     : !top.length ? "Чистая игра: явных провалов не видно."
     : (win ? "Победа, но есть что подтянуть: " : "Поражение. Главное, что помешало: ") + top[0].t.toLowerCase() + ".";
 
   return {
-    match_id: m.match_id, at: m.start_time, lobby: m.lobby_type, mode: m.game_mode, hero: p.hero_id, win, dur, k: p.kills, d: deaths, a: p.assists,
-    lh10, gpm: p.gold_per_min, nw: p.net_worth, laneDiff, bkb, items, parsed, top, goods: goods.slice(0, 3), goal, verdict, idle, tf,
+    v: ANALYSIS_V, match_id: m.match_id, at: m.start_time, lobby: m.lobby_type, mode: m.game_mode, hero: p.hero_id, slot: p.player_slot,
+    pos, posSure: det.sure, posManual: !!forcePos, win, dur, k: p.kills, d: deaths, a: p.assists,
+    lh10, gpm: p.gold_per_min, nw: p.net_worth, obs, sen, laneDiff, items, parsed, top, goods: goods.slice(0, 3), goal, verdict, idle, tf,
     probIds: probs.map(x => x.id)
   };
 }
@@ -223,7 +279,7 @@ async function openMatch(id, forceSlot) {
     const r = analyze(m, p);
     storeGame(r);
     viewing = r.match_id;
-    renderReport(r, m);
+    renderReport(r);
     renderHome(true);
     $("link").value = "";
   } catch (err) {
@@ -240,29 +296,29 @@ function renderPicker(m) {
 }
 
 function storeGame(r) {
-  const g = { match_id: r.match_id, at: r.at, lobby: r.lobby, mode: r.mode, hero: r.hero, win: r.win, dur: r.dur, k: r.k, d: r.d, a: r.a, lh10: r.lh10, gpm: r.gpm, probs: r.probIds, parsed: r.parsed, rep: r };
+  const g = { v: r.v, match_id: r.match_id, at: r.at, lobby: r.lobby, mode: r.mode, pos: r.pos, posManual: r.posManual, obs: r.obs, hero: r.hero, win: r.win, dur: r.dur, k: r.k, d: r.d, a: r.a, lh10: r.lh10, gpm: r.gpm, probs: r.probIds, parsed: r.parsed, rep: r };
   S.games = S.games.filter(x => x.match_id !== g.match_id);
   S.games.push(g); S.games.sort((a, b) => a.at - b.at);
   if (S.games.length > 300) S.games = S.games.slice(-300);
   save();
 }
 
-function renderReport(r, m) {
+function tipsFor(id, pos) { const t = PROBLEMS[id]?.tips || {}; return (t[pos] || t.all || []).slice(0, 2); }
+function renderReport(r) {
   const kpi = (v, l, cls) => `<div class="kpi ${cls || ""}"><b>${esc(v)}</b><span>${esc(l)}</span></div>`;
   const tip = HERO_TIPS[r.hero];
-  const focusBtn = id => { const on = S.focus.includes(id); return `<button type="button" data-focus="${id}" aria-pressed="${on}"><span>${esc(actName(id))}</span><span>${on ? "★ в фокусе" : "+ в фокус"}</span></button>`; };
+  const pos = r.pos || 1, sup = pos >= 4, R = RULES[pos];
+  const k2 = sup ? kpi(r.obs != null ? `${r.obs}` : "—", "обсерверов") : kpi(r.lh10 ?? "—", "доб. к 10:00", r.lh10 == null ? "" : r.lh10 < R.lh ? "bad" : r.lh10 >= R.lhGood ? "good" : "");
+  const k3 = sup ? kpi(r.tf != null ? Math.round(r.tf * 100) + "%" : "—", "в драках") : kpi(r.gpm ?? "—", "GPM");
   $("matchOut").innerHTML = `<article class="block report">
     <div class="head">${heroImg(r.hero)}<div><h2>${esc(heroName(r.hero))} <span class="wl ${r.win ? "w" : "l"}">${r.win ? "Победа" : "Поражение"}</span></h2>
       <p class="hint num">${typeLabel(r.lobby, r.mode) ? `<span class="type">${esc(typeLabel(r.lobby, r.mode))}</span> ` : ""}${new Date(r.at * 1000).toLocaleDateString("ru-RU", { day: "numeric", month: "long" })} · ${mmss(r.dur)}</p></div></div>
+    <div class="posrow"><span class="hint">Позиция${r.posSure === false ? " (примерно)" : ""}:</span>${[1, 2, 3, 4, 5].map(n => `<button type="button" class="chip" data-setpos="${n}" aria-pressed="${n === pos}" title="${esc(ROLES[n])}">${n}</button>`).join("")}<span class="hint">${esc(ROLES[pos])}</span></div>
     <p class="verdict">${esc(r.verdict)}</p>
-    <div class="kpis">
-      ${kpi(`${r.k}/${r.d}/${r.a}`, "KDA", r.d >= 8 ? "bad" : "")}
-      ${kpi(r.lh10 ?? "—", "доб. к 10:00", r.lh10 == null ? "" : r.lh10 < 40 ? "bad" : r.lh10 >= 55 ? "good" : "")}
-      ${kpi(r.gpm ?? "—", "GPM")}
-    </div>
-    ${r.mode === 23 ? `<p class="hint">Турбо: золота больше, чем в обычной игре, поэтому GPM здесь не сравнивается.</p>` : ""}
-    ${!r.parsed ? `<div class="notice"><span>OpenDota ещё не обработала запись этой игры, поэтому нет добиваний по минутам и линии. Обработка обычно занимает 1–3 минуты.</span><button type="button" id="reqParse">Запросить полный разбор</button></div>` : ""}
-    ${r.top.filter(pb => pb.id !== "bkb").map(pb => `<div class="prob"><h3>${esc(pb.t)}</h3><p>${esc(pb.why)}</p><div class="todo">${pb.fix.slice(0, 2).map(focusBtn).join("")}</div></div>`).join("")}
+    <div class="kpis">${kpi(`${r.k}/${r.d}/${r.a}`, "KDA", r.d >= (R.deaths || 8) ? "bad" : "")}${k2}${k3}</div>
+    ${r.mode === 23 && !sup ? `<p class="hint">Турбо: золота больше, чем в обычной игре, поэтому GPM здесь не сравнивается.</p>` : ""}
+    ${!r.parsed ? `<div class="notice"><span>OpenDota ещё не обработала запись этой игры, поэтому нет данных по линии${sup ? ", вардам" : ""} и минутам. Обработка обычно занимает 1–3 минуты.</span><button type="button" id="reqParse">Запросить полный разбор</button></div>` : ""}
+    ${r.top.filter(pb => !PROBLEMS[pb.id]?.hidden).map(pb => { const t = tipsFor(pb.id, pos); return `<div class="prob"><h3>${esc(pb.t)}</h3><p>${esc(pb.why)}</p>${t.length ? `<ul class="tips">${t.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}</div>`; }).join("")}
     ${r.goods.length ? `<div class="prob good"><h3>Что получилось</h3>${r.goods.map(g => `<p>${esc(g)}</p>`).join("")}</div>` : ""}
     ${r.goal ? `<div class="goal"><small>Задача на следующую игру</small><b>${esc(r.goal)}</b></div>` : ""}
     <details class="more"><summary>Подробнее о матче</summary>
@@ -270,6 +326,8 @@ function renderReport(r, m) {
       <div class="items">${r.items.length ? r.items.map(i => `<span class="num">${esc(i.n)} ${mmss(i.t)}</span>`).join("") : "<span>нет данных</span>"}</div>
       ${r.laneDiff != null ? `<p class="hint" style="margin-top:8px">Линия к 10:00: ${r.laneDiff > 0 ? "+" : ""}${r.laneDiff} золота против лучшего врага на линии.</p>` : ""}
       ${r.tf != null ? `<p class="hint">Участие в драках: ${Math.round(r.tf * 100)}%.</p>` : ""}
+      ${sup && r.lh10 != null ? `<p class="hint">Добивания к 10:00: ${r.lh10}. GPM: ${r.gpm}.</p>` : ""}
+      ${!sup && r.obs ? `<p class="hint">Обсерверов поставлено: ${r.obs}.</p>` : ""}
       ${tip ? `<p class="hint" style="margin-top:8px"><b>${esc(heroName(r.hero))}.</b> Когда брать: ${esc(tip.w)} Пик силы: ${esc(tip.p)} Не брать: ${esc(tip.x)}</p>` : ""}
       <p class="hint" style="margin-top:8px"><a href="https://www.opendota.com/matches/${encodeURIComponent(r.match_id)}" target="_blank" rel="noopener" style="color:var(--red)">Открыть матч на OpenDota</a></p>
     </details>
@@ -277,21 +335,28 @@ function renderReport(r, m) {
   const rp = $("reqParse");
   if (rp) rp.onclick = async () => {
     rp.disabled = true; rp.textContent = "Запрос отправлен…";
-    try { await fetch(API + "/request/" + r.match_id, { method: "POST" }); toast("Обновлю через минуту"); lastMatch = null; setTimeout(() => openMatch(r.match_id), 60000); }
+    try { await fetch(API + "/request/" + r.match_id, { method: "POST" }); toast("Обновлю через минуту"); lastMatch = null; setTimeout(() => reanalyze(r.match_id, r.posManual ? r.pos : null), 60000); }
     catch (e) { rp.disabled = false; rp.textContent = "Запросить полный разбор"; toast("Не получилось отправить запрос"); }
   };
 }
-$("matchOut").addEventListener("click", e => {
-  const b = e.target.closest("[data-focus]"); if (!b) return;
-  toggleFocus(b.dataset.focus);
-  const on = S.focus.includes(b.dataset.focus);
-  b.setAttribute("aria-pressed", on); b.lastElementChild.textContent = on ? "★ в фокусе" : "+ в фокус";
-});
-function toggleFocus(id) {
-  if (S.focus.includes(id)) S.focus = S.focus.filter(x => x !== id);
-  else { if (S.focus.length >= 3) { toast("В фокусе уже 3 пункта. Убери один во вкладке «План»"); return; } S.focus.push(id); toast("Добавил в фокус недели"); }
-  save();
+/* ручная смена позиции */
+async function reanalyze(id, pos) {
+  const g = S.games.find(x => String(x.match_id) === String(id));
+  try {
+    const m = lastMatch && String(lastMatch.match_id) === String(id) ? lastMatch : await getJSON(API + "/matches/" + id);
+    lastMatch = m;
+    const slot = g?.rep?.slot;
+    const p = (slot != null && m.players.find(x => x.player_slot === slot)) || (S.account && m.players.find(x => String(x.account_id) === String(S.account)));
+    if (!p) { openMatch(id); return; }
+    const r = analyze(m, p, pos || null);
+    storeGame(r); viewing = r.match_id; renderReport(r); renderHome(true);
+  } catch (err) { toast(err.code === "rate" ? "OpenDota просит подождать минуту" : "Не получилось обновить разбор"); }
 }
+$("matchOut").addEventListener("click", e => {
+  const b = e.target.closest("[data-setpos]"); if (!b || b.getAttribute("aria-pressed") === "true") return;
+  b.closest(".posrow").querySelectorAll("button").forEach(x => x.disabled = true);
+  reanalyze(viewing, +b.dataset.setpos).then(() => toast(`Пересчитал разбор для позиции ${b.dataset.setpos}`));
+});
 
 /* ---------- привязка аккаунта ---------- */
 function linkAccount(id, name) {
@@ -334,8 +399,9 @@ function renderHome(keepReport) {
   const list = withRep.slice(-12).reverse();
   $("recentBox").hidden = !S.games.some(g => g.rep);
   $("homeFilter").innerHTML = filterBar();
-  $("recent").innerHTML = list.map(x => `<button type="button" class="item${x.match_id === viewing ? " cur" : ""}" data-mid="${x.match_id}">${heroImg(x.hero)}<div><b>${esc(heroName(x.hero))}</b><small class="num">${gType(x) ? esc(TYPES[gType(x)]) + " · " : ""}${x.k}/${x.d}/${x.a}${x.probs?.filter(p => p !== "bkb")[0] ? " · " + esc(PROBLEMS[x.probs[0]].t.toLowerCase()) : " · без явных ошибок"}</small></div><span class="wl ${x.win ? "w" : "l"}">${x.win ? "W" : "L"}</span></button>`).join("") || `<p class="hint">Игр такого типа пока нет.</p>`;
+  $("recent").innerHTML = list.map(x => `<button type="button" class="item${x.match_id === viewing ? " cur" : ""}" data-mid="${x.match_id}">${heroImg(x.hero)}<div><b>${esc(heroName(x.hero))}</b><small class="num">${[posTag(x), gType(x) && TYPES[gType(x)]].filter(Boolean).map(esc).join(" · ")} · ${x.k}/${x.d}/${x.a}${firstProb(x) ? " · " + esc(PROBLEMS[firstProb(x)].t.toLowerCase()) : " · без явных ошибок"}</small></div><span class="wl ${x.win ? "w" : "l"}">${x.win ? "W" : "L"}</span></button>`).join("") || `<p class="hint">Игр с такими фильтрами пока нет.</p>`;
 }
+function firstProb(g) { return (g.probs || []).find(p => PROBLEMS[p] && !PROBLEMS[p].hidden); }
 function openStored(id) {
   const g = S.games.find(x => String(x.match_id) === String(id));
   if (g?.rep) { viewing = g.match_id; renderReport(g.rep); renderHome(true); window.scrollTo(0, 0); }
@@ -356,7 +422,7 @@ async function sync(force) {
     let patched = false;
     for (const x of list) { const g = S.games.find(y => y.match_id === x.match_id); if (g && g.mode == null) { g.lobby = x.lobby_type; g.mode = x.game_mode; if (g.rep) { g.rep.lobby = x.lobby_type; g.rep.mode = x.game_mode; } patched = true; } }
     if (patched) { save(); renderHome(true); }
-    const todo = list.filter(x => { const g = S.games.find(y => y.match_id === x.match_id); return !g || !g.rep || (!g.parsed && now - x.start_time < 2 * 86400); }).slice(0, 10);
+    const todo = list.filter(x => { const g = S.games.find(y => y.match_id === x.match_id); return !g || !g.rep || g.v !== ANALYSIS_V || (!g.parsed && now - x.start_time < 2 * 86400); }).slice(0, 10);
     let n = 0, fresh = 0;
     for (const x of todo) {
       n++; setSync(`Разбираю игры: ${n} из ${todo.length}…`);
@@ -364,8 +430,9 @@ async function sync(force) {
         const m = await getJSON(API + "/matches/" + x.match_id);
         const p = m.players?.find(pp => String(pp.account_id) === String(S.account)) || m.players?.find(pp => pp.player_slot === x.player_slot);
         if (p) {
-          const had = S.games.some(g => g.match_id === x.match_id && g.rep);
-          const r = analyze(m, p); storeGame(r); if (!had) fresh++;
+          const old = S.games.find(g => g.match_id === x.match_id && g.rep);
+          const had = !!old;
+          const r = analyze(m, p, old?.posManual ? old.pos : null); storeGame(r); if (!had) fresh++;
           if (n === 1) { viewing = null; renderHome(); }
           S.requested = S.requested || [];
           if (!r.parsed && now - x.start_time < 2 * 86400 && !S.requested.includes(x.match_id)) { S.requested = S.requested.concat(x.match_id).slice(-60); save(); fetch(API + "/request/" + x.match_id, { method: "POST" }).catch(() => {}); }
@@ -390,53 +457,26 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden && !$
 function renderGames() {
   const g = byFilter(S.games).slice().reverse();
   $("gamesFilter").innerHTML = S.games.length ? filterBar() : "";
-  if (S.games.length && !g.length) { $("summary").innerHTML = ""; $("games").innerHTML = `<div class="empty"><span>Игр такого типа пока нет.</span></div>`; return; }
+  if (S.games.length && !g.length) { $("summary").innerHTML = ""; $("games").innerHTML = `<div class="empty"><span>Игр с такими фильтрами пока нет.</span></div>`; return; }
   if (!g.length) { $("summary").innerHTML = ""; $("games").innerHTML = `<div class="empty"><b>Пока пусто</b><span>Разбери первый матч во вкладке «Разбор», и он появится здесь.</span></div>`; return; }
   const last = byFilter(S.games).slice(-20);
   const avg = f => { const v = last.map(f).filter(Number.isFinite); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
   const wr = Math.round(last.filter(x => x.win).length / last.length * 100);
-  const lh = avg(x => x.lh10), d = avg(x => x.d);
-  const cnt = {}; last.forEach(x => (x.probs || []).filter(p => p !== "bkb").forEach(p => cnt[p] = (cnt[p] || 0) + 1));
+  const supView = S.pos === "4" || S.pos === "5";
+  const lh = avg(x => x.lh10), d = avg(x => x.d), ob = avg(x => x.obs);
+  const cnt = {}; last.forEach(x => (x.probs || []).filter(p => PROBLEMS[p] && !PROBLEMS[p].hidden).forEach(p => cnt[p] = (cnt[p] || 0) + 1));
   const rep = Object.entries(cnt).filter(([, c]) => c >= 2).sort((a, b) => b[1] - a[1]).slice(0, 3);
   $("summary").innerHTML = `<div class="block"><h2>Сводка: ${plural(last.length, "игра", "игры", "игр")}</h2>
     <div class="sumgrid">
       <div class="kpi"><b>${wr}%</b><span>побед</span></div>
-      <div class="kpi ${lh != null && lh < 40 ? "bad" : ""}"><b>${lh == null ? "—" : Math.round(lh)}</b><span>доб. к 10:00</span></div>
+      ${supView ? `<div class="kpi"><b>${ob == null ? "—" : ob.toFixed(1)}</b><span>обсерверов</span></div>` : `<div class="kpi"><b>${lh == null ? "—" : Math.round(lh)}</b><span>доб. к 10:00</span></div>`}
       <div class="kpi ${d != null && d > 7 ? "bad" : ""}"><b>${d == null ? "—" : d.toFixed(1)}</b><span>смертей</span></div>
     </div>
     ${rep.length ? `<div class="prob"><h3>Повторяется</h3>${rep.map(([id, c]) => `<p>${esc(PROBLEMS[id].t)} — в ${c} из ${last.length} игр</p>`).join("")}</div>` : ""}
   </div>`;
-  $("games").innerHTML = g.map(x => `<button type="button" class="item" data-mid="${x.match_id}">${heroImg(x.hero)}<div><b>${esc(heroName(x.hero))}</b><small class="num">${gType(x) ? esc(TYPES[gType(x)]) + " · " : ""}${new Date(x.at * 1000).toLocaleDateString("ru-RU", { day: "numeric", month: "short" })} · ${x.k}/${x.d}/${x.a}${x.lh10 != null ? " · " + x.lh10 + " доб." : ""}${x.probs?.filter(p => p !== "bkb")[0] ? " · " + esc(PROBLEMS[x.probs[0]].t.toLowerCase()) : ""}</small></div><span class="wl ${x.win ? "w" : "l"}">${x.win ? "W" : "L"}</span></button>`).join("");
+  $("games").innerHTML = g.map(x => `<button type="button" class="item" data-mid="${x.match_id}">${heroImg(x.hero)}<div><b>${esc(heroName(x.hero))}</b><small class="num">${[posTag(x), gType(x) && TYPES[gType(x)], new Date(x.at * 1000).toLocaleDateString("ru-RU", { day: "numeric", month: "short" })].filter(Boolean).map(esc).join(" · ")} · ${x.k}/${x.d}/${x.a}${firstProb(x) ? " · " + esc(PROBLEMS[firstProb(x)].t.toLowerCase()) : ""}</small></div><span class="wl ${x.win ? "w" : "l"}">${x.win ? "W" : "L"}</span></button>`).join("");
 }
 $("games").addEventListener("click", e => { const b = e.target.closest("[data-mid]"); if (b) { viewing = +b.dataset.mid; show("match"); } });
-
-/* ---------- план ---------- */
-function renderPlan() {
-  $("focus").innerHTML = S.focus.length ? S.focus.map(id => `<div class="item" style="grid-template-columns:1fr auto auto"><div><b style="font-weight:600">${esc(actName(id))}</b><small>${esc(DIRS[+id.split("-")[0]].t)}</small></div>
-      <button type="button" class="small" data-master="${id}">Освоил</button><button type="button" class="small" data-unfocus="${id}" aria-label="Убрать">✕</button></div>`).join("")
-    : `<div class="empty"><span>Пусто. Разбери матч и добавь в фокус то, что советует разбор, или отметь ★ ниже.</span></div>`;
-  const n = Object.values(S.done).filter(Boolean).length;
-  $("doneCount").textContent = `освоено ${n} из 64`;
-  const open = [...document.querySelectorAll("#dirs details[open]")].map(d => d.dataset.d);
-  $("dirs").innerHTML = DIRS.map((d, k) => {
-    let c = 0; d.a.forEach((_, i) => S.done[k + "-" + i] && c++);
-    return `<details class="dir" data-d="${k}" ${open.includes(String(k)) ? "open" : ""}><summary>${esc(d.t)}<span>${c}/8</span></summary>
-      ${d.a.map((a, i) => { const id = k + "-" + i, on = !!S.done[id], fx = S.focus.includes(id);
-        return `<label class="check ${on ? "done" : ""}"><input type="checkbox" data-done="${id}" ${on ? "checked" : ""}><span>${esc(a)}</span><button type="button" class="star" data-star="${id}" aria-pressed="${fx}" aria-label="В фокус">★</button></label>`; }).join("")}
-    </details>`;
-  }).join("");
-}
-document.getElementById("tab-plan").addEventListener("click", e => {
-  const m = e.target.closest("[data-master]"), u = e.target.closest("[data-unfocus]"), s = e.target.closest("[data-star]");
-  if (m) { S.done[m.dataset.master] = true; S.focus = S.focus.filter(x => x !== m.dataset.master); save(); renderPlan(); toast("Отлично, привычка освоена"); }
-  else if (u) { S.focus = S.focus.filter(x => x !== u.dataset.unfocus); save(); renderPlan(); }
-  else if (s) { e.preventDefault(); toggleFocus(s.dataset.star); renderPlan(); }
-});
-document.getElementById("tab-plan").addEventListener("change", e => {
-  const c = e.target.closest("[data-done]"); if (!c) return;
-  S.done[c.dataset.done] = c.checked; if (c.checked) S.focus = S.focus.filter(x => x !== c.dataset.done);
-  save(); renderPlan();
-});
 
 /* ---------- профиль ---------- */
 function renderMe() { $("acc").value = S.account || ""; $("accName").textContent = S.account ? (S.nick ? `Привязан: ${S.nick}` : `Привязан ID ${S.account}`) : "Не привязан"; $("mmr").value = S.mmr || ""; $("meMsg").textContent = ""; }

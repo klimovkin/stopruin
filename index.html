@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Керри-тренер</title>
-<meta name="description" content="Разбор матчей Dota 2 по ссылке и план прогресса для керри">
+<meta name="description" content="Разбор матчей Dota 2 для всех позиций">
 <meta name="theme-color" content="#161112">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -66,19 +66,6 @@
     <div id="games" class="list"></div>
   </section>
 
-  <!-- ПЛАН -->
-  <section id="tab-plan" class="view" hidden>
-    <div class="block">
-      <h2>Фокус на неделю</h2>
-      <p class="hint">Не больше трёх пунктов. Разбор матча предлагает, что взять.</p>
-      <div id="focus" class="list"></div>
-    </div>
-    <div class="block">
-      <div class="rowsb"><h2>Привычки</h2><span class="hint" id="doneCount"></span></div>
-      <div id="dirs"></div>
-    </div>
-  </section>
-
   <!-- ПРОФИЛЬ -->
   <section id="tab-me" class="view" hidden>
     <form id="meForm" class="block stack">
@@ -107,7 +94,6 @@
 <nav class="tabs" aria-label="Разделы">
   <button type="button" data-tab="match" aria-current="page"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><span>Разбор</span></button>
   <button type="button" data-tab="games"><svg viewBox="0 0 24 24"><path d="M4 19V9M10 19V5M16 19v-7M21 19H3"/></svg><span>Матчи</span></button>
-  <button type="button" data-tab="plan"><svg viewBox="0 0 24 24"><path d="M5 12l4 4 10-10"/></svg><span>План</span></button>
   <button type="button" data-tab="me"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg><span>Профиль</span></button>
 </nav>
 
