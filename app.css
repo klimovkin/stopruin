@@ -640,3 +640,10 @@ button.back svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-widt
 .hwd,.hcells{gap:3px}
 .hcells .hc{border-radius:6px}
 .hcells .hc span{font-size:10px}
+.hc.neg.v1{background:color-mix(in srgb,var(--bad) 35%,transparent)}
+.hc.neg.v2{background:color-mix(in srgb,var(--bad) 58%,transparent)}
+.hc.neg.v3{background:color-mix(in srgb,var(--bad) 80%,transparent)}
+.hc.neg.v4{background:var(--bad)}
+.hlegend{gap:4px}
+.hlegend .hc + .hc,.hlegend .hc.neg{margin-left:6px}
+#heatInfo b{font-weight:600}

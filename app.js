@@ -852,13 +852,13 @@ function heatMonthHTML(M, off) {
     if (day > today) { cells.push(`<i class="hc fut"><span>${d}</span></i>`); continue; }
     const c = byDay[day.getTime()] || { n: 0, w: 0 }; total += c.n; wins += c.w; if (c.n) active++;
     const lvl = c.n === 0 ? 0 : c.n === 1 ? 1 : c.n <= 3 ? 2 : c.n <= 5 ? 3 : 4;
-    cells.push(`<button type="button" class="hc v${lvl}${day.getTime() === today.getTime() ? " today" : ""}" data-day="${day.getTime()}" data-n="${c.n}" data-w="${c.w}" aria-label="${d}: ${c.n} игр"><span>${d}</span></button>`);
+    cells.push(`<button type="button" class="hc v${lvl}${c.n && c.w * 2 < c.n ? " neg" : ""}${day.getTime() === today.getTime() ? " today" : ""}" data-day="${day.getTime()}" data-n="${c.n}" data-w="${c.w}" aria-label="${d}: ${c.n} игр"><span>${d}</span></button>`);
   }
   const title = first.toLocaleDateString("ru-RU", { month: "long", year: first.getFullYear() === now.getFullYear() ? undefined : "numeric" });
   return `<div class="pheathead"><small class="sect-t">Активность</small>
       <div class="hmonth"><button type="button" class="icon" data-hm="-1" ${canPrev ? "" : "disabled"} aria-label="Предыдущий месяц">‹</button><b>${esc(title)}</b><button type="button" class="icon" data-hm="1" ${canNext ? "" : "disabled"} aria-label="Следующий месяц">›</button></div></div>
     <div class="hcal"><div class="hwd hint"><span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span>Сб</span><span>Вс</span></div><div class="hcells">${cells.join("")}</div></div>
-    <div class="hfoot"><span class="hint" id="heatInfo">${total ? `${plural(total, "игра", "игры", "игр")} · ${wins}–${total - wins} · ${plural(active, "день", "дня", "дней")}` : "В этом месяце игр нет"}</span><span class="hlegend hint">меньше<i class="hc v0"></i><i class="hc v1"></i><i class="hc v2"></i><i class="hc v3"></i><i class="hc v4"></i>больше</span></div>`;
+    <div class="hfoot"><span class="hint" id="heatInfo">${total ? `${plural(total, "игра", "игры", "игр")} · <b class="${wins * 2 < total ? "down" : "up"}">${wins}–${total - wins}</b> · ${plural(active, "день", "дня", "дней")}` : "В этом месяце игр нет"}</span><span class="hlegend hint"><i class="hc v3"></i>в плюс<i class="hc v3 neg"></i>в минус</span></div>`;
 }
 async function renderProgress() {
   const out = $("progOut"), tok = ++progToken;
@@ -1016,7 +1016,7 @@ $("progOut").addEventListener("click", e => {
   if (h) {
     document.querySelectorAll("#progOut .hc.sel").forEach(x => x.classList.remove("sel")); h.classList.add("sel");
     const n = +h.dataset.n, w = +h.dataset.w, d = new Date(+h.dataset.day).toLocaleDateString("ru-RU", { day: "numeric", month: "long", weekday: "short" });
-    $("heatInfo").textContent = n ? `${d}: ${plural(n, "игра", "игры", "игр")}, ${w}–${n - w}` : `${d}: без игр`;
+    $("heatInfo").innerHTML = n ? `${esc(d)}: ${plural(n, "игра", "игры", "игр")}, <b class="${w * 2 < n ? "down" : "up"}">${w}–${n - w}</b>` : `${esc(d)}: без игр`;
     return;
   }
   const b = e.target.closest("[data-open]"); if (b) openStored(b.dataset.open);
