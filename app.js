@@ -24,8 +24,8 @@ const SHOW = [
   ["filters", "Фильтры", "Списки игр"], ["l_pos", "Позиция", "Списки игр"], ["l_type", "Тип игры", "Списки игр"], ["l_kda", "KDA", "Списки игр"], ["l_prob", "Главная ошибка", "Списки игр"],
   ["s_summary", "Сводка", "Вкладка «Матчи»"], ["s_repeat", "Повторяющиеся ошибки", "Вкладка «Матчи»"],
   ["focus", "Фокус: главная повторяющаяся ошибка", "Главный экран"], ["tilt", "Предупреждение о тильте", "Главный экран"],
-  ["p_profile", "Профиль и ранг", "Вкладка «Прогресс»"], ["p_streak", "Серия и сегодня", "Вкладка «Прогресс»"], ["p_trends", "Тренды", "Вкладка «Прогресс»"],
-  ["p_records", "Рекорды", "Вкладка «Прогресс»"], ["p_heroes", "Лучшие герои", "Вкладка «Прогресс»"], ["p_time", "Когда ты играешь лучше", "Вкладка «Прогресс»"], ["p_activity", "Активность за 4 недели", "Вкладка «Прогресс»"]
+  ["p_profile", "Профиль и ранг", "Вкладка «Прогресс»"], ["p_form", "Форма и главные цифры", "Вкладка «Прогресс»"], ["p_streak", "Серия, сегодня и неделя", "Вкладка «Прогресс»"], ["p_trends", "Тренды", "Вкладка «Прогресс»"],
+  ["p_mistakes", "Частые ошибки", "Вкладка «Прогресс»"], ["p_roles", "Роли", "Вкладка «Прогресс»"], ["p_records", "Рекорды", "Вкладка «Прогресс»"], ["p_badges", "Достижения", "Вкладка «Прогресс»"], ["p_heroes", "Лучшие герои", "Вкладка «Прогресс»"], ["p_time", "Когда ты играешь лучше", "Вкладка «Прогресс»"], ["p_activity", "Активность за 4 недели", "Вкладка «Прогресс»"]
 ];
 const DEF_OFF = new Set(["l_prob", "l_type"]);
 const on = k => k in S.ui.show ? S.ui.show[k] !== false : !DEF_OFF.has(k);
@@ -838,34 +838,92 @@ function spark(vals, opts = {}) {
 let progToken = 0;
 async function renderProgress() {
   const out = $("progOut"), tok = ++progToken;
-  const games = S.games.filter(g => g.rep);
+  const G = S.games.filter(g => g.rep), last = G.slice(-20), mp = mainPos();
   const sec = (title, body, sum) => fold("p-" + title, title, sum || "", body);
+  const gnum = g => { const x = gradeOf(g.rep); return x ? GN[x] : null; }, gl = v => ["F", "D", "C", "B", "A"][Math.max(0, Math.min(4, Math.round(v)))];
+  const f0 = v => String(Math.round(v)), f1 = v => (Math.round(v * 10) / 10).toString().replace(".", ",");
   const parts = {};
-  const draw = () => { if (tok !== progToken) return; out.innerHTML = ["profile", "streak", "trends", "records", "heroes", "time", "activity"].map(k => parts[k] || "").join("") || `<div class="empty"><b>Пока нечего показать</b><span>Привяжи аккаунт и разбери несколько игр — здесь появятся тренды, рекорды и лучшие герои.</span></div>`; };
+  const ORDER = ["profile", "form", "stats", "week", "trends", "mistakes", "roles", "heroes", "records", "badges", "time", "activity"];
+  const draw = () => {
+    if (tok !== progToken) return;
+    const top = ["profile", "form", "stats", "week"].map(k => parts[k] || "").join("");
+    const folds = ORDER.slice(4).map(k => parts[k] || "").join("");
+    out.innerHTML = (top + (folds ? `<div class="folds pfolds">${folds}</div>` : "")) || `<div class="empty"><b>Пока нечего показать</b><span>Привяжи аккаунт во вкладке «Матчи» — здесь появятся твоя форма, тренды, рекорды и достижения.</span></div>`;
+  };
 
-  /* тренды по разобранным играм */
-  if (on("p_trends") && games.length >= 4) {
-    const last = games.slice(-20);
+  /* форма: последние 20 игр столбиками (высота — оценка, цвет — результат) */
+  if (on("p_form") && last.length >= 3) {
+    const l10 = G.slice(-10).map(gnum).filter(v => v != null), p10 = G.slice(-20, -10).map(gnum).filter(v => v != null);
+    const now = l10.length ? l10.reduce((a, b) => a + b, 0) / l10.length : null, prev = p10.length >= 3 ? p10.reduce((a, b) => a + b, 0) / p10.length : null;
+    const trend = now == null || prev == null ? "" : now - prev > 0.25 ? `<span class="up">↑ лучше, чем раньше</span>` : now - prev < -0.25 ? `<span class="down">↓ хуже, чем раньше</span>` : `<span class="hint">стабильно</span>`;
+    const bars = last.map(g => { const v = gnum(g); return `<button type="button" class="fbar ${g.win ? "w" : "l"}" data-open="${g.match_id}" style="--h:${v == null ? 12 : 22 + v * 19.5}%" title="${esc(heroName(g.hero))} · ${g.win ? "победа" : "поражение"}${v != null ? " · " + gl(v) : ""}"></button>`; }).join("");
+    parts.form = `<section class="pform"><div class="pformtop"><div><small class="sect-t">Форма</small><div class="pformg">${now != null ? gradeHTML(gl(now), "huge") : "—"}<div><b>${now == null ? "мало данных" : ({ A: "Отличная", B: "Хорошая", C: "Средняя", D: "Слабая", F: "Плохая" })[gl(now)]}</b>${trend}</div></div></div></div>
+      <div class="fbars">${bars}</div><div class="fbarlbl hint"><span>${last.length} игр назад</span><span>сейчас</span></div></section>`;
+  }
+  /* главные цифры */
+  if (on("p_form") && last.length >= 3) {
+    const wr = Math.round(last.filter(g => g.win).length / last.length * 100);
+    const kda = avgOf(last, g => (g.k + g.a) / Math.max(1, g.d));
+    const sup = mp >= 4, third = sup ? avgOf(last.filter(g => g.pos >= 4), g => g.obs) : avgOf(last.filter(g => g.pos <= 3), g => g.lh10);
+    parts.stats = `<section class="pstats"><div><b class="num">${wr}%</b><span>побед</span></div><div><b class="num">${kda == null ? "—" : f1(kda)}</b><span>KDA</span></div><div><b class="num">${third == null ? "—" : sup ? f1(third) : f0(third)}</b><span>${sup ? "обсерверов" : "доб. к 10:00"}</span></div><div><b class="num">${f1(avgOf(last, g => g.d) || 0)}</b><span>смертей</span></div></section>`;
+  }
+  /* тренды */
+  if (on("p_trends") && G.length >= 4) {
     const roll = last.map((g, i) => { const w = last.slice(Math.max(0, i - 4), i + 1); return Math.round(w.filter(x => x.win).length / w.length * 100); });
-    const half = (f, better) => {
-      const v = last.map(f).filter(Number.isFinite); if (v.length < 4) return null;
-      const n = Math.floor(v.length / 2), a = v.slice(0, n), b = v.slice(-n), av = x => x.reduce((p, c) => p + c, 0) / x.length;
-      const d = av(b) - av(a), good = better === "up" ? d > 0 : d < 0;
-      return { now: av(b), d, cls: Math.abs(d) < Math.max(0.5, Math.abs(av(a)) * 0.05) ? "" : good ? "up" : "down" };
+    const half = (vals, better) => {
+      const v = vals.filter(Number.isFinite); if (v.length < 4) return null;
+      const n = Math.floor(v.length / 2), av = x => x.reduce((p, c) => p + c, 0) / x.length, A = av(v.slice(0, n)), Bv = av(v.slice(-n)), d = Bv - A;
+      return { now: Bv, cls: Math.abs(d) < Math.max(0.5, Math.abs(A) * 0.05) ? "" : (better === "up" ? d > 0 : d < 0) ? "up" : "down" };
     };
-    const tr = (label, f, better, fmt, series) => {
-      const h = half(f, better); if (!h) return "";
-      return `<div class="trow"><div><span>${esc(label)}</span><b class="num">${fmt(h.now)}</b><small class="${h.cls}">${h.cls ? (h.cls === "up" ? "лучше" : "хуже") + ", чем раньше" : "без изменений"}</small></div>${spark(series)}</div>`;
-    };
-    const f0 = v => String(Math.round(v)), f1 = v => (Math.round(v * 10) / 10).toString();
-    parts.trends = sec("Тренды", tr("винрейт, %", (g, i) => roll[last.indexOf(g)], "up", f0, roll) + tr("добивания к 10:00", g => g.lh10, "up", f0, last.map(g => g.lh10)) + tr("смерти за игру", g => g.d, "down", f1, last.map(g => g.d)) + tr("GPM", g => g.gpm, "up", f0, last.map(g => g.gpm)), `побед в последних 5: ${roll[roll.length - 1]}%`);
+    const tr = (label, vals, better, fmt) => { const h = half(vals, better); if (!h) return ""; return `<div class="trow"><div><span>${esc(label)}</span><b class="num">${fmt(h.now)}</b><small class="${h.cls}">${h.cls ? (h.cls === "up" ? "лучше" : "хуже") + ", чем раньше" : "без изменений"}</small></div>${spark(vals)}</div>`; };
+    const body = tr("винрейт, %", roll, "up", f0) + tr("оценка", last.map(gnum), "up", gl) + tr("добивания к 10:00", last.map(g => g.lh10), "up", f0) + tr("смерти за игру", last.map(g => g.d), "down", f1) + tr("GPM", last.map(g => g.gpm), "up", f0);
+    const ups = (body.match(/class="up"/g) || []).length, downs = (body.match(/class="down"/g) || []).length;
+    parts.trends = sec("Тренды", body, ups > downs ? `<span class="up">растёшь</span>` : downs > ups ? `<span class="down">просел</span>` : "ровно");
+  }
+  /* частые ошибки */
+  if (on("p_mistakes") && last.length >= 5) {
+    const cnt = {}; last.forEach(g => (g.probs || []).filter(p => PROBLEMS[p] && !PROBLEMS[p].hidden).forEach(p => cnt[p] = (cnt[p] || 0) + 1));
+    const top = Object.entries(cnt).sort((a, b) => b[1] - a[1]).slice(0, 5);
+    if (top.length) parts.mistakes = sec("Частые ошибки", top.map(([id, c]) => `<div class="mrow"><div class="mtop"><span>${esc(PROBLEMS[id].t)}</span><b class="num">${c} из ${last.length}</b></div><i class="mbar" style="--w:${Math.round(c / last.length * 100)}%"></i>${tipsFor(id, mp)[0] ? `<small class="hint">${esc(tipsFor(id, mp)[0])}</small>` : ""}</div>`).join(""), esc(PROBLEMS[top[0][0]].t.toLowerCase()));
+  }
+  /* роли */
+  if (on("p_roles") && G.length >= 4) {
+    const by = {}; G.forEach(g => { if (!g.pos) return; const p = by[g.pos] || (by[g.pos] = { n: 0, w: 0, gr: [] }); p.n++; if (g.win) p.w++; const v = gnum(g); if (v != null) p.gr.push(v); });
+    const tot = Object.values(by).reduce((a, b) => a + b.n, 0);
+    if (tot) {
+      const rows = [1, 2, 3, 4, 5].map(p => { const v = by[p]; if (!v) return `<div class="rrow off"><span class="rpos">${p}</span><span>${esc(ROLES[p])}</span><i class="rbar"><i style="--w:0%"></i></i><small class="hint">—</small></div>`;
+        const ga = v.gr.length ? gl(v.gr.reduce((a, b) => a + b, 0) / v.gr.length) : null;
+        return `<div class="rrow"><span class="rpos">${p}</span><span>${esc(ROLES[p])}</span><i class="rbar"><i style="--w:${Math.round(v.n / tot * 100)}%"></i></i><small class="num">${v.w}–${v.n - v.w}${ga ? " " + gradeHTML(ga) : ""}</small></div>`; }).join("");
+      const fav = Object.entries(by).sort((a, b) => b[1].n - a[1].n)[0];
+      parts.roles = sec("Роли", rows, `чаще всего — ${ROLES[fav[0]].toLowerCase()}`);
+    }
   }
   /* рекорды */
-  if (on("p_records") && games.length >= 3) {
-    const best = (f, better = "max") => games.reduce((b, g) => { const v = f(g); return v == null || !Number.isFinite(v) ? b : !b || (better === "max" ? v > b.v : v < b.v) ? { g, v } : b; }, null);
-    const kda = best(g => (g.k + g.a) / Math.max(1, g.d)), lh = best(g => g.lh10), gpm = best(g => g.gpm), nw = best(g => g.rep?.nw);
+  if (on("p_records") && G.length >= 3) {
+    const best = f => G.reduce((b, g) => { const v = f(g); return v == null || !Number.isFinite(v) ? b : !b || v > b.v ? { g, v } : b; }, null);
+    const kda = best(g => (g.k + g.a) / Math.max(1, g.d)), lh = best(g => g.lh10), gpm = best(g => g.gpm), nw = best(g => g.rep?.nw), kills = best(g => g.k), hd = best(g => g.rep?.hd);
     const rec = (label, b, fmt) => b ? `<button type="button" class="rec" data-open="${b.g.match_id}">${heroImg(b.g.hero)}<span><small>${esc(label)}</small><b class="num">${fmt(b.v)}</b></span></button>` : "";
-    parts.records = sec("Рекорды", `<div class="recs">${rec("лучший KDA", kda, v => (Math.round(v * 10) / 10).toString())}${rec("добивания к 10:00", lh, v => String(v))}${rec("GPM", gpm, v => String(v))}${rec("нетворс", nw, v => (v / 1000).toFixed(1) + "k")}</div>`, kda ? `лучший KDA ${Math.round(kda.v * 10) / 10}` : "");
+    parts.records = sec("Рекорды", `<div class="recs">${rec("лучший KDA", kda, v => f1(v))}${rec("убийств", kills, f0)}${rec("доб. к 10:00", lh, f0)}${rec("GPM", gpm, f0)}${rec("нетворс", nw, v => (v / 1000).toFixed(1) + "k")}${rec("урон по героям", hd, v => (v / 1000).toFixed(1) + "k")}</div>`, kda ? `KDA ${f1(kda.v)}` : "");
+  }
+  /* достижения */
+  if (on("p_badges") && G.length >= 1) {
+    const cnt = f => G.filter(f).length;
+    let bestStreak = 0, cur = 0; G.forEach(g => { cur = g.win ? cur + 1 : 0; bestStreak = Math.max(bestStreak, cur); });
+    const B = [
+      ["0", "Чистая линия", "ни одной смерти до 10:00", cnt(g => g.rep?.tl && g.rep.tl.dt.filter(t => t < 600).length === 0 && g.rep.parsed), [1, 5, 15]],
+      ["60", "Фермер", "60+ добиваний к 10:00", cnt(g => g.lh10 >= 60), [1, 5, 15]],
+      ["A", "Отличник", "игра с оценкой A", cnt(g => gradeOf(g.rep) === "A"), [1, 5, 15]],
+      ["≤2", "Неубиваемый", "не больше 2 смертей в игре дольше 25 минут", cnt(g => g.d <= 2 && g.dur > 1500), [1, 5, 15]],
+      ["3W", "На волне", "победы подряд (лучшая серия)", bestStreak, [3, 5, 8]],
+      ["15", "Глаза команды", "15+ обсерверов за игру", cnt(g => g.obs >= 15), [1, 3, 10]],
+      ["5k", "Камбэк", "победа после отставания команды на 5000+ золота", cnt(g => g.win && g.rep?.tl?.adv && Math.min(...g.rep.tl.adv) <= -5000), [1, 3, 5]],
+      ["10", "Машина", "10+ убийств и не больше 3 смертей", cnt(g => g.k >= 10 && g.d <= 3), [1, 3, 10]]
+    ];
+    const got = B.filter(b => b[3] >= b[4][0]).length;
+    parts.badges = sec("Достижения", `<div class="badges">${B.map(([ic, name, desc, n, tiers]) => {
+      const lvl = tiers.filter(t => n >= t).length, next = tiers.find(t => n < t);
+      return `<div class="badge${lvl ? " got l" + lvl : ""}"><i>${esc(ic)}</i><b>${esc(name)}</b><small>${esc(desc)}</small><span class="hint num">${next ? `${n} / ${next}` : `${n} · максимум`}</span></div>`;
+    }).join("")}</div>`, `${got} из ${B.length}`);
   }
   draw();
   if (!S.account) return;
@@ -881,45 +939,46 @@ async function renderProgress() {
     ]);
     if (tok !== progToken) return;
     if (prof) {
-      const rt = prof.rank_tier, medal = rt ? MEDALS[Math.floor(rt / 10)] + (rt % 10 ? " " + (rt % 10) : "") : "Без ранга";
+      const rt = prof.rank_tier, tier = rt ? Math.floor(rt / 10) : 0, star = rt ? rt % 10 : 0;
+      const medal = rt ? MEDALS[tier] + (star && tier < 8 ? " " + star : "") : "Без ранга";
+      const RI = "https://www.opendota.com/assets/images/dota2/rank_icons/";
+      const medalImg = tier ? `<span class="medal"><img src="${RI}rank_icon_${tier}.png" alt="" onerror="this.parentNode.remove()">${star && tier < 8 ? `<img src="${RI}rank_star_${star}.png" alt="">` : ""}</span>` : "";
       const av = typeof prof.profile?.avatarfull === "string" && prof.profile.avatarfull.startsWith("https://") ? `<img class="ava" src="${esc(prof.profile.avatarfull)}" alt="">` : "";
       const tot = wl ? wl.win + wl.lose : 0;
-      parts.profile = `<section class="pprof">${av}<div><b>${esc(prof.profile?.personaname || S.nick || "Игрок")}</b><span class="hint">${esc(medal)}${tot ? ` · ${tot} игр · ${Math.round(wl.win / tot * 100)}% побед` : ""}</span></div></section>`;
+      parts.profile = `<section class="pprof">${av}<div><b>${esc(prof.profile?.personaname || S.nick || "Игрок")}</b><span class="hint">${esc(medal)}${tot ? ` · ${tot} игр · ${Math.round(wl.win / tot * 100)}%` : ""}</span></div>${medalImg}</section>`;
     }
     if (matches?.length) {
       const now = Date.now() / 1000;
       if (on("p_streak")) {
         let n = 0; const first = matches[0].w; for (const m of matches) { if (m.w === first) n++; else break; }
-        const today = matches.filter(m => new Date(m.t * 1000).toDateString() === new Date().toDateString());
-        const tw = today.filter(m => m.w).length;
+        const today = matches.filter(m => new Date(m.t * 1000).toDateString() === new Date().toDateString()), tw = today.filter(m => m.w).length;
         const week = matches.filter(m => now - m.t < 7 * 86400), ww = week.filter(m => m.w).length;
-        parts.streak = `<section class="pstreak"><div><b class="num ${first ? "up" : "down"}">${n}</b><span>${first ? (n === 1 ? "победа" : "побед") : (n === 1 ? "поражение" : "поражений")} подряд</span></div><div><b class="num">${tw}–${today.length - tw}</b><span>сегодня</span></div><div><b class="num">${ww}–${week.length - ww}</b><span>за неделю</span></div></section>`;
+        const pweek = matches.filter(m => now - m.t >= 7 * 86400 && now - m.t < 14 * 86400), pw = pweek.filter(m => m.w).length;
+        const wrNow = week.length ? ww / week.length : null, wrPrev = pweek.length ? pw / pweek.length : null;
+        const arrow = wrNow == null || wrPrev == null ? "" : wrNow - wrPrev > 0.05 ? ` <small class="up">↑</small>` : wrNow - wrPrev < -0.05 ? ` <small class="down">↓</small>` : "";
+        parts.week = `<section class="pstreak"><div><b class="num ${first ? "up" : "down"}">${n}</b><span>${first ? (n === 1 ? "победа" : "побед") : (n === 1 ? "поражение" : "поражений")} подряд</span></div><div><b class="num">${tw}–${today.length - tw}</b><span>сегодня</span></div><div><b class="num">${ww}–${week.length - ww}${arrow}</b><span>за неделю</span></div></section>`;
       }
       if (on("p_time")) {
-        const parts4 = [["Утро", 6, 12], ["День", 12, 18], ["Вечер", 18, 24], ["Ночь", 0, 6]].map(([n, a, b]) => {
-          const l = matches.filter(m => { const h = new Date(m.t * 1000).getHours(); return h >= a && h < b; });
-          return { n, g: l.length, wr: l.length ? Math.round(l.filter(m => m.w).length / l.length * 100) : null };
-        });
-        const ok = parts4.filter(x => x.g >= 5), bestP = ok.sort((a, b) => b.wr - a.wr)[0];
-        parts.time = sec("Когда ты играешь лучше", `<div class="tparts">${parts4.map(x => `<div class="${bestP && x.n === bestP.n ? "best" : ""}"><span>${x.n}</span><b class="num">${x.wr == null ? "—" : x.wr + "%"}</b><small class="hint">${x.g} игр</small><i style="--w:${x.wr || 0}%"></i></div>`).join("")}</div>`, bestP ? `${bestP.n.toLowerCase()} · ${bestP.wr}%` : "");
+        const p4 = [["Утро", 6, 12], ["День", 12, 18], ["Вечер", 18, 24], ["Ночь", 0, 6]].map(([n, a, b]) => { const l = matches.filter(m => { const h = new Date(m.t * 1000).getHours(); return h >= a && h < b; }); return { n, g: l.length, wr: l.length ? Math.round(l.filter(m => m.w).length / l.length * 100) : null }; });
+        const bestP = p4.filter(x => x.g >= 5).sort((a, b) => b.wr - a.wr)[0];
+        const sorted = matches.slice().sort((a, b) => a.t - b.t); let idx = 0; const e2 = [], l3 = [];
+        sorted.forEach((m, i) => { idx = i && m.t - sorted[i - 1].t < 5400 ? idx + 1 : 1; (idx <= 2 ? e2 : l3).push(m); });
+        const sess = l3.length >= 8 ? `<p class="hint">Первые 2 игры за вечер: ${Math.round(e2.filter(m => m.w).length / e2.length * 100)}% побед. Третья и дальше: <b>${Math.round(l3.filter(m => m.w).length / l3.length * 100)}%</b>.</p>` : "";
+        parts.time = sec("Когда ты играешь лучше", `<div class="tparts">${p4.map(x => `<div class="${bestP && x.n === bestP.n ? "best" : ""}"><span>${x.n}</span><b class="num">${x.wr == null ? "—" : x.wr + "%"}</b><small class="hint">${x.g} игр</small><i style="--w:${x.wr || 0}%"></i></div>`).join("")}</div>${sess}`, bestP ? `${bestP.n.toLowerCase()} · ${bestP.wr}%` : "");
       }
       if (on("p_activity")) {
-        const days = 28, cells = [];
-        for (let i = days - 1; i >= 0; i--) {
-          const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - i);
-          const s0 = d.getTime() / 1000, l = matches.filter(m => m.t >= s0 && m.t < s0 + 86400), w = l.filter(m => m.w).length;
-          cells.push({ d, n: l.length, w });
-        }
-        const total = cells.reduce((a, c) => a + c.n, 0);
-        parts.activity = sec("Активность за 4 недели", `<div class="heat">${cells.map(c => `<i class="${c.n ? (c.w * 2 >= c.n ? "w" : "l") : ""}" style="--a:${Math.min(1, c.n / 6)}" title="${c.d.toLocaleDateString("ru-RU", { day: "numeric", month: "short" })}: ${c.n} игр, ${c.w} побед"></i>`).join("")}</div><p class="hint">Зелёный — день в плюс, красный — в минус, ярче — больше игр.</p>`, `${total} игр`);
+        const cells = [];
+        for (let i = 27; i >= 0; i--) { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - i); const s0 = d.getTime() / 1000, l = matches.filter(m => m.t >= s0 && m.t < s0 + 86400), w = l.filter(m => m.w).length; cells.push({ d, n: l.length, w }); }
+        const total = cells.reduce((a, c) => a + c.n, 0), days = cells.filter(c => c.n).length;
+        parts.activity = sec("Активность за 4 недели", `<div class="heat">${cells.map(c => `<i class="${c.n ? (c.w * 2 >= c.n ? "w" : "l") : ""}" style="--a:${Math.min(1, c.n / 6)}" title="${c.d.toLocaleDateString("ru-RU", { day: "numeric", month: "short" })}: ${c.n} игр, ${c.w} побед"></i>`).join("")}</div><p class="hint">Зелёный — день в плюс, красный — в минус, ярче — больше игр.</p>`, `${total} игр · ${days} дней`);
       }
     }
     if (heroes?.length) {
-      parts.heroes = sec("Лучшие герои", `<div class="hlist">${heroes.map(h => { const wr = h.games ? Math.round(h.win / h.games * 100) : 0; return `<div class="hrow">${heroImg(h.hero_id)}<span>${esc(heroName(h.hero_id))}</span><small class="hint num">${h.games}</small><b class="num ${wr >= 52 ? "up" : wr < 48 ? "down" : ""}">${wr}%</b></div>`; }).join("")}</div>`, `${heroName(heroes[0].hero_id)} · ${heroes[0].games} игр`);
+      parts.heroes = sec("Лучшие герои", `<div class="hlist">${heroes.map(h => { const wr = h.games ? Math.round(h.win / h.games * 100) : 0; return `<div class="hrow">${heroImg(h.hero_id)}<span>${esc(heroName(h.hero_id))}</span><small class="hint num">${h.games}</small><b class="num ${wr >= 52 ? "up" : wr < 48 ? "down" : ""}">${wr}%</b><i class="hwr" style="--w:${wr}%"></i></div>`; }).join("")}</div>`, `<span class="minis">${heroes.slice(0, 3).map(h => heroImg(h.hero_id)).join("")}</span>`);
     }
     draw();
   } catch (e) {
-    if (tok === progToken) { parts.err = ""; draw(); if (e.code === "rate") toast("OpenDota просит подождать минуту"); }
+    if (tok === progToken) { draw(); if (e.code === "rate") toast("OpenDota просит подождать минуту"); }
   }
 }
 $("progOut").addEventListener("click", e => { const b = e.target.closest("[data-open]"); if (b) openStored(b.dataset.open); });
