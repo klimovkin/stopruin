@@ -598,3 +598,27 @@ button.back svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-widt
 .hwr{position:absolute;left:56px;right:0;bottom:3px;height:2px;border-radius:99px;background:var(--line)}
 .hwr::after{content:"";position:absolute;inset:0 auto 0 0;width:var(--w);background:var(--mute);border-radius:99px}
 .pfolds .fold .fs .up,.pfolds .fold .fs .down{font-weight:600}
+
+/* ================= Активность как в GitHub ================= */
+.pform{gap:6px}
+.pformg small{display:block;font-size:12px;margin-top:2px}
+.pheat{display:grid;gap:8px;padding:14px 0;border-top:1px solid var(--line)}
+.pheathead{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.pheathead .hint{font-size:12px}
+.hgrid-wrap{display:grid;grid-template-columns:auto 1fr;gap:6px}
+.hdays{display:grid;grid-template-rows:14px repeat(7,1fr);gap:3px;font-size:10px;line-height:1}
+.hdays span{display:flex;align-items:center}
+.hgrid-col{display:grid;gap:3px}
+.hmonths{display:grid;gap:3px;font-size:10px;height:14px;line-height:14px;white-space:nowrap}
+.hmonths span{overflow:visible}
+.hgrid{display:grid;grid-template-rows:repeat(7,auto);grid-auto-flow:column;gap:3px}
+.hc{all:unset;display:block;aspect-ratio:1;border-radius:3px;background:color-mix(in srgb,var(--ink) 9%,transparent);cursor:pointer}
+.hc.off{background:transparent;cursor:default}
+.hc.v1{background:color-mix(in srgb,var(--green) 35%,transparent)}
+.hc.v2{background:color-mix(in srgb,var(--green) 58%,transparent)}
+.hc.v3{background:color-mix(in srgb,var(--green) 80%,transparent)}
+.hc.v4{background:var(--green)}
+.hc.sel,.hc:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
+.hfoot{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:12px}
+.hlegend{display:flex;align-items:center;gap:3px;font-size:11px}
+.hlegend .hc{width:10px;height:10px;cursor:default}

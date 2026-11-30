@@ -25,7 +25,7 @@ const SHOW = [
   ["s_summary", "Сводка", "Вкладка «Матчи»"], ["s_repeat", "Повторяющиеся ошибки", "Вкладка «Матчи»"],
   ["focus", "Фокус: главная повторяющаяся ошибка", "Главный экран"], ["tilt", "Предупреждение о тильте", "Главный экран"],
   ["p_profile", "Профиль и ранг", "Вкладка «Прогресс»"], ["p_form", "Форма и главные цифры", "Вкладка «Прогресс»"], ["p_streak", "Серия, сегодня и неделя", "Вкладка «Прогресс»"], ["p_trends", "Тренды", "Вкладка «Прогресс»"],
-  ["p_mistakes", "Частые ошибки", "Вкладка «Прогресс»"], ["p_roles", "Роли", "Вкладка «Прогресс»"], ["p_records", "Рекорды", "Вкладка «Прогресс»"], ["p_badges", "Достижения", "Вкладка «Прогресс»"], ["p_heroes", "Лучшие герои", "Вкладка «Прогресс»"], ["p_time", "Когда ты играешь лучше", "Вкладка «Прогресс»"], ["p_activity", "Активность за 4 недели", "Вкладка «Прогресс»"]
+  ["p_mistakes", "Частые ошибки", "Вкладка «Прогресс»"], ["p_roles", "Роли", "Вкладка «Прогресс»"], ["p_records", "Рекорды", "Вкладка «Прогресс»"], ["p_badges", "Достижения", "Вкладка «Прогресс»"], ["p_heroes", "Лучшие герои", "Вкладка «Прогресс»"], ["p_time", "Когда ты играешь лучше", "Вкладка «Прогресс»"], ["p_activity", "Активность (как в GitHub)", "Вкладка «Прогресс»"]
 ];
 const DEF_OFF = new Set(["l_prob", "l_type"]);
 const on = k => k in S.ui.show ? S.ui.show[k] !== false : !DEF_OFF.has(k);
@@ -843,22 +843,29 @@ async function renderProgress() {
   const gnum = g => { const x = gradeOf(g.rep); return x ? GN[x] : null; }, gl = v => ["F", "D", "C", "B", "A"][Math.max(0, Math.min(4, Math.round(v)))];
   const f0 = v => String(Math.round(v)), f1 = v => (Math.round(v * 10) / 10).toString().replace(".", ",");
   const parts = {};
-  const ORDER = ["profile", "form", "stats", "week", "trends", "mistakes", "roles", "heroes", "records", "badges", "time", "activity"];
+  const ORDER = ["profile", "form", "heat", "stats", "week", "trends", "mistakes", "roles", "heroes", "records", "badges", "time"];
   const draw = () => {
     if (tok !== progToken) return;
-    const top = ["profile", "form", "stats", "week"].map(k => parts[k] || "").join("");
-    const folds = ORDER.slice(4).map(k => parts[k] || "").join("");
+    const top = ["profile", "form", "heat", "stats", "week"].map(k => parts[k] || "").join("");
+    const folds = ORDER.slice(5).map(k => parts[k] || "").join("");
     out.innerHTML = (top + (folds ? `<div class="folds pfolds">${folds}</div>` : "")) || `<div class="empty"><b>Пока нечего показать</b><span>Привяжи аккаунт во вкладке «Матчи» — здесь появятся твоя форма, тренды, рекорды и достижения.</span></div>`;
   };
 
-  /* форма: последние 20 игр столбиками (высота — оценка, цвет — результат) */
+  /* форма: оценка по последним 20 играм (формула не показывается) */
+  const formScore = list => {
+    if (list.length < 3) return null;
+    const wsum = list.reduce((a, _, i) => a + (i + 1), 0), w = (f) => list.reduce((a, g, i) => a + f(g) * (i + 1), 0) / wsum;
+    const win = w(g => g.win ? 1 : 0), grade = w(g => { const v = gnum(g); return v == null ? 2 : v; }) / 4;
+    const kda = Math.min(6, w(g => (g.k + g.a) / Math.max(1, g.d))) / 6, alive = 1 - Math.min(12, w(g => g.d)) / 12;
+    const last5 = list.slice(-5), hot = last5.filter(g => g.win).length / last5.length;
+    return 0.34 * win + 0.3 * grade + 0.14 * kda + 0.1 * alive + 0.12 * hot;
+  };
+  const scoreLetter = v => v >= 0.72 ? "A" : v >= 0.6 ? "B" : v >= 0.48 ? "C" : v >= 0.36 ? "D" : "F";
   if (on("p_form") && last.length >= 3) {
-    const l10 = G.slice(-10).map(gnum).filter(v => v != null), p10 = G.slice(-20, -10).map(gnum).filter(v => v != null);
-    const now = l10.length ? l10.reduce((a, b) => a + b, 0) / l10.length : null, prev = p10.length >= 3 ? p10.reduce((a, b) => a + b, 0) / p10.length : null;
-    const trend = now == null || prev == null ? "" : now - prev > 0.25 ? `<span class="up">↑ лучше, чем раньше</span>` : now - prev < -0.25 ? `<span class="down">↓ хуже, чем раньше</span>` : `<span class="hint">стабильно</span>`;
-    const bars = last.map(g => { const v = gnum(g); return `<button type="button" class="fbar ${g.win ? "w" : "l"}" data-open="${g.match_id}" style="--h:${v == null ? 12 : 22 + v * 19.5}%" title="${esc(heroName(g.hero))} · ${g.win ? "победа" : "поражение"}${v != null ? " · " + gl(v) : ""}"></button>`; }).join("");
-    parts.form = `<section class="pform"><div class="pformtop"><div><small class="sect-t">Форма</small><div class="pformg">${now != null ? gradeHTML(gl(now), "huge") : "—"}<div><b>${now == null ? "мало данных" : ({ A: "Отличная", B: "Хорошая", C: "Средняя", D: "Слабая", F: "Плохая" })[gl(now)]}</b>${trend}</div></div></div></div>
-      <div class="fbars">${bars}</div><div class="fbarlbl hint"><span>${last.length} игр назад</span><span>сейчас</span></div></section>`;
+    const now = formScore(last), prevList = G.slice(-30, -10), prev = prevList.length >= 8 ? formScore(prevList) : null;
+    const L = scoreLetter(now);
+    const trend = prev == null ? "" : now - prev > 0.04 ? `<span class="up">↑ лучше, чем раньше</span>` : now - prev < -0.04 ? `<span class="down">↓ хуже, чем раньше</span>` : `<span class="hint">стабильно</span>`;
+    parts.form = `<section class="pform"><small class="sect-t">Форма</small><div class="pformg">${gradeHTML(L, "huge")}<div><b>${({ A: "Отличная", B: "Хорошая", C: "Средняя", D: "Слабая", F: "Плохая" })[L]}</b>${trend}<small class="hint">по последним ${last.length} играм</small></div></div></section>`;
   }
   /* главные цифры */
   if (on("p_form") && last.length >= 3) {
@@ -925,6 +932,29 @@ async function renderProgress() {
       return `<div class="badge${lvl ? " got l" + lvl : ""}"><i>${esc(ic)}</i><b>${esc(name)}</b><small>${esc(desc)}</small><span class="hint num">${next ? `${n} / ${next}` : `${n} · максимум`}</span></div>`;
     }).join("")}</div>`, `${got} из ${B.length}`);
   }
+  const heatHTML = M => {
+    const WEEKS = 18, today = new Date(); today.setHours(0, 0, 0, 0);
+    const dow = (today.getDay() + 6) % 7, start = new Date(today); start.setDate(today.getDate() - dow - (WEEKS - 1) * 7);
+    const byDay = {}; M.forEach(m => { const d = new Date(m.t * 1000); d.setHours(0, 0, 0, 0); const k = d.getTime(); const c = byDay[k] || (byDay[k] = { n: 0, w: 0 }); c.n++; if (m.w) c.w++; });
+    const cells = [], months = [];
+    let total = 0, active = 0;
+    for (let wk = 0; wk < WEEKS; wk++) {
+      for (let d = 0; d < 7; d++) {
+        const day = new Date(start); day.setDate(start.getDate() + wk * 7 + d);
+        if (d === 0) { const prevM = wk ? new Date(day.getTime() - 7 * 864e5).getMonth() : -1; months.push(day.getMonth() !== prevM ? day.toLocaleDateString("ru-RU", { month: "short" }).replace(".", "") : ""); }
+        if (day > today) { cells.push(`<i class="hc off"></i>`); continue; }
+        const c = byDay[day.getTime()] || { n: 0, w: 0 }; total += c.n; if (c.n) active++;
+        const lvl = c.n === 0 ? 0 : c.n === 1 ? 1 : c.n <= 3 ? 2 : c.n <= 5 ? 3 : 4;
+        cells.push(`<button type="button" class="hc v${lvl}" data-day="${day.getTime()}" data-n="${c.n}" data-w="${c.w}" aria-label="${day.toLocaleDateString("ru-RU", { day: "numeric", month: "long" })}: ${c.n} игр"></button>`);
+      }
+    }
+    return `<section class="pheat"><div class="pheathead"><small class="sect-t">Активность</small><small class="hint">${total} игр за ${WEEKS} недель · ${active} дней</small></div>
+      <div class="hgrid-wrap"><div class="hdays hint"><span></span><span>Пн</span><span></span><span>Ср</span><span></span><span>Пт</span><span></span></div>
+      <div class="hgrid-col"><div class="hmonths hint" style="grid-template-columns:repeat(${WEEKS},1fr)">${months.map(m => `<span>${m}</span>`).join("")}</div>
+      <div class="hgrid" style="grid-template-columns:repeat(${WEEKS},1fr)">${cells.join("")}</div></div></div>
+      <div class="hfoot"><span class="hint" id="heatInfo">Нажми на день</span><span class="hlegend hint">меньше<i class="hc v0"></i><i class="hc v1"></i><i class="hc v2"></i><i class="hc v3"></i><i class="hc v4"></i>больше</span></div></section>`;
+  };
+  if (on("p_activity") && G.length) parts.heat = heatHTML(G.map(g => ({ t: g.at, w: g.win })));
   draw();
   if (!S.account) return;
 
@@ -935,7 +965,7 @@ async function renderProgress() {
       on("p_profile") ? cached("pr" + id, 6 * 3600e3, () => getJSON(`${API}/players/${id}`)) : null,
       on("p_profile") ? cached("wl" + id, 6 * 3600e3, () => getJSON(`${API}/players/${id}/wl`)) : null,
       on("p_heroes") ? cached("ph" + id, 6 * 3600e3, () => getJSON(`${API}/players/${id}/heroes`).then(l => (l || []).slice(0, 8))) : null,
-      (on("p_streak") || on("p_time") || on("p_activity")) ? cached("pm" + id, 20 * 60e3, () => getJSON(`${API}/players/${id}/matches?limit=200`).then(l => (l || []).map(x => ({ t: x.start_time, w: (x.player_slot < 128) === x.radiant_win, h: x.hero_id })))) : null
+      (on("p_streak") || on("p_time") || on("p_activity")) ? cached("pm2" + id, 20 * 60e3, () => getJSON(`${API}/players/${id}/matches?limit=500`).then(l => (l || []).map(x => ({ t: x.start_time, w: (x.player_slot < 128) === x.radiant_win, h: x.hero_id })))) : null
     ]);
     if (tok !== progToken) return;
     if (prof) {
@@ -966,12 +996,7 @@ async function renderProgress() {
         const sess = l3.length >= 8 ? `<p class="hint">Первые 2 игры за вечер: ${Math.round(e2.filter(m => m.w).length / e2.length * 100)}% побед. Третья и дальше: <b>${Math.round(l3.filter(m => m.w).length / l3.length * 100)}%</b>.</p>` : "";
         parts.time = sec("Когда ты играешь лучше", `<div class="tparts">${p4.map(x => `<div class="${bestP && x.n === bestP.n ? "best" : ""}"><span>${x.n}</span><b class="num">${x.wr == null ? "—" : x.wr + "%"}</b><small class="hint">${x.g} игр</small><i style="--w:${x.wr || 0}%"></i></div>`).join("")}</div>${sess}`, bestP ? `${bestP.n.toLowerCase()} · ${bestP.wr}%` : "");
       }
-      if (on("p_activity")) {
-        const cells = [];
-        for (let i = 27; i >= 0; i--) { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - i); const s0 = d.getTime() / 1000, l = matches.filter(m => m.t >= s0 && m.t < s0 + 86400), w = l.filter(m => m.w).length; cells.push({ d, n: l.length, w }); }
-        const total = cells.reduce((a, c) => a + c.n, 0), days = cells.filter(c => c.n).length;
-        parts.activity = sec("Активность за 4 недели", `<div class="heat">${cells.map(c => `<i class="${c.n ? (c.w * 2 >= c.n ? "w" : "l") : ""}" style="--a:${Math.min(1, c.n / 6)}" title="${c.d.toLocaleDateString("ru-RU", { day: "numeric", month: "short" })}: ${c.n} игр, ${c.w} побед"></i>`).join("")}</div><p class="hint">Зелёный — день в плюс, красный — в минус, ярче — больше игр.</p>`, `${total} игр · ${days} дней`);
-      }
+      if (on("p_activity")) parts.heat = heatHTML(matches);
     }
     if (heroes?.length) {
       parts.heroes = sec("Лучшие герои", `<div class="hlist">${heroes.map(h => { const wr = h.games ? Math.round(h.win / h.games * 100) : 0; return `<div class="hrow">${heroImg(h.hero_id)}<span>${esc(heroName(h.hero_id))}</span><small class="hint num">${h.games}</small><b class="num ${wr >= 52 ? "up" : wr < 48 ? "down" : ""}">${wr}%</b><i class="hwr" style="--w:${wr}%"></i></div>`; }).join("")}</div>`, `<span class="minis">${heroes.slice(0, 3).map(h => heroImg(h.hero_id)).join("")}</span>`);
@@ -981,7 +1006,16 @@ async function renderProgress() {
     if (tok === progToken) { draw(); if (e.code === "rate") toast("OpenDota просит подождать минуту"); }
   }
 }
-$("progOut").addEventListener("click", e => { const b = e.target.closest("[data-open]"); if (b) openStored(b.dataset.open); });
+$("progOut").addEventListener("click", e => {
+  const h = e.target.closest("[data-day]");
+  if (h) {
+    document.querySelectorAll("#progOut .hc.sel").forEach(x => x.classList.remove("sel")); h.classList.add("sel");
+    const n = +h.dataset.n, w = +h.dataset.w, d = new Date(+h.dataset.day).toLocaleDateString("ru-RU", { day: "numeric", month: "long", weekday: "short" });
+    $("heatInfo").textContent = n ? `${d}: ${plural(n, "игра", "игры", "игр")}, ${w}–${n - w}` : `${d}: без игр`;
+    return;
+  }
+  const b = e.target.closest("[data-open]"); if (b) openStored(b.dataset.open);
+});
 
 /* ---------- матчи ---------- */
 function renderGames() {
@@ -1161,7 +1195,7 @@ function heroAns(id, G) {
   return t;
 }
 function timeAns(G) {
-  const M = IC["pm" + S.account]?.d || G.map(g => ({ t: g.at, w: g.win }));
+  const M = IC["pm2" + S.account]?.d || G.map(g => ({ t: g.at, w: g.win }));
   if (M.length < 10) return "Мне нужно больше игр. Открой вкладку «Прогресс» — я загружу историю и потом отвечу.";
   const parts = [["утром", 6, 12], ["днём", 12, 18], ["вечером", 18, 24], ["ночью", 0, 6]].map(([n, a, b]) => { const l = M.filter(m => { const h = new Date(m.t * 1000).getHours(); return h >= a && h < b; }); return { n, g: l.length, wr: pct(l.filter(m => m.w).length, l.length) }; }).filter(x => x.g >= 5).sort((a, b) => b.wr - a.wr);
   let t = parts.length ? `Лучше всего ты играешь ${B(parts[0].n)} — ${parts[0].wr}% побед.` + (parts.length > 1 ? ` Хуже всего ${parts[parts.length - 1].n} — ${parts[parts.length - 1].wr}%.` : "") : "";
