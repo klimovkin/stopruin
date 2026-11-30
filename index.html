@@ -17,12 +17,12 @@
 </head>
 <body>
 <header class="top">
-  <div class="topin"><h1 id="title">Разбор</h1><span class="brand">#stopruin</span></div>
+  <div class="topin"><button type="button" class="icon back" id="backBtn" hidden aria-label="Назад к матчам"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg><span>Матчи</span></button><h1 id="title">Матчи</h1><span class="brand">#stopruin</span></div>
 </header>
 
 <main>
-  <!-- РАЗБОР -->
-  <section id="tab-match" class="view">
+  <!-- МАТЧИ: список -->
+  <section id="tab-games" class="view">
     <div id="onboard" class="block stack" hidden>
       <h2>Привяжи аккаунт Dota</h2>
       <p>Один раз — и приложение само будет разбирать все твои новые игры, как только ты его откроешь.</p>
@@ -39,17 +39,11 @@
       <span id="syncText" class="hint" aria-live="polite"></span>
       <button type="button" class="small" id="syncBtn">Обновить</button>
     </div>
-
     <div id="focusBox" class="focus" hidden></div>
     <div id="tiltBox" class="tilt" hidden role="status"><div><b></b> Сделай перерыв 15–20 минут: после серии поражений легко начать играть на эмоциях.</div><button type="button" class="icon" id="tiltX" aria-label="Скрыть">✕</button></div>
-    <div id="matchOut"></div>
-
-    <div id="recentBox" class="block" hidden>
-      <h2>Последние игры</h2>
-      <div id="homeFilter"></div>
-      <div id="recent" class="list"></div>
-    </div>
-
+    <div id="gamesFilter"></div>
+    <div id="summary"></div>
+    <div id="games" class="list"></div>
     <details class="fold" data-fold="link" id="linkBox">
       <summary><span class="ft">Разобрать матч по ссылке</span><span class="fs">любой матч</span><i class="chev" aria-hidden="true"></i></summary>
       <div class="fb">
@@ -63,11 +57,10 @@
     </details>
   </section>
 
-  <!-- МАТЧИ -->
-  <section id="tab-games" class="view" hidden>
-    <div id="gamesFilter"></div>
-    <div id="summary"></div>
-    <div id="games" class="list"></div>
+  <!-- РАЗБОР ОДНОЙ ИГРЫ (открывается из списка) -->
+  <section id="tab-match" class="view" hidden>
+    <div id="matchOut"></div>
+    <section id="ask" class="ask"></section>
   </section>
 
   <!-- ПРОГРЕСС -->
@@ -107,8 +100,7 @@
 </main>
 
 <nav class="tabs" aria-label="Разделы">
-  <button type="button" data-tab="match" aria-current="page"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><span>Разбор</span></button>
-  <button type="button" data-tab="games"><svg viewBox="0 0 24 24"><path d="M4 19V9M10 19V5M16 19v-7M21 19H3"/></svg><span>Матчи</span></button>
+  <button type="button" data-tab="games" aria-current="page"><svg viewBox="0 0 24 24"><path d="M4 19V9M10 19V5M16 19v-7M21 19H3"/></svg><span>Матчи</span></button>
   <button type="button" data-tab="prog"><svg viewBox="0 0 24 24"><path d="M4 17l5-5 4 4 7-8"/><path d="M15 8h5v5"/></svg><span>Прогресс</span></button>
   <button type="button" data-tab="me"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span>Настройки</span></button>
 </nav>

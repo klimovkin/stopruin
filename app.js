@@ -20,7 +20,7 @@ const SHOW = [
   ["timeline", "По минутам", "Разбор матча"], ["verdict", "Итог одной фразой", "Разбор матча"], ["kpis", "Показатели", "Разбор матча"],
   ["problems", "Ошибки", "Разбор матча"], ["tips", "Советы к ошибкам", "Разбор матча"], ["goods", "Что получилось", "Разбор матча"],
   ["goal", "Задача на следующую игру", "Разбор матча"], ["items", "Предметы и тайминги", "Разбор матча"], ["itemcmp", "Сравнение таймингов", "Разбор матча"],
-  ["build", "Популярная сборка", "Разбор матча"], ["herocmp", "Сравнение с прошлыми играми на герое", "Разбор матча"], ["teams", "Составы команд", "Разбор матча"], ["note", "Заметка к игре", "Разбор матча"], ["share", "Кнопка «Поделиться»", "Разбор матча"], ["grade", "Оценка игры (A–F)", "Разбор матча"], ["itemimg", "Картинки предметов", "Разбор матча"], ["more", "Подробнее о матче", "Разбор матча"],
+  ["build", "Популярная сборка", "Разбор матча"], ["herocmp", "Сравнение с прошлыми играми на герое", "Разбор матча"], ["teams", "Составы команд", "Разбор матча"], ["note", "Заметка к игре", "Разбор матча"], ["share", "Кнопка «Поделиться»", "Разбор матча"], ["assistant", "Помощник", "Разбор матча"], ["grade", "Оценка игры (A–F)", "Разбор матча"], ["itemimg", "Картинки предметов", "Разбор матча"], ["more", "Подробнее о матче", "Разбор матча"],
   ["filters", "Фильтры", "Списки игр"], ["l_pos", "Позиция", "Списки игр"], ["l_type", "Тип игры", "Списки игр"], ["l_kda", "KDA", "Списки игр"], ["l_prob", "Главная ошибка", "Списки игр"],
   ["s_summary", "Сводка", "Вкладка «Матчи»"], ["s_repeat", "Повторяющиеся ошибки", "Вкладка «Матчи»"],
   ["focus", "Фокус: главная повторяющаяся ошибка", "Главный экран"], ["tilt", "Предупреждение о тильте", "Главный экран"],
@@ -172,17 +172,36 @@ function parseAccount(s) {
 
 /* ---------- вкладки ---------- */
 const TITLES = { match: "Разбор", games: "Матчи", prog: "Прогресс", me: "Настройки" };
-function show(tab) {
+let listScroll = 0;
+function show(tab, opt = {}) {
+  const cur = document.querySelector(".view:not([hidden])")?.id;
+  if (cur === "tab-games" && tab === "match") listScroll = scrollY;
   document.querySelectorAll(".view").forEach(v => v.hidden = v.id !== "tab-" + tab);
-  document.querySelectorAll(".tabs button").forEach(b => { if (b.dataset.tab === tab) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
+  const navTab = tab === "match" ? "games" : tab;
+  document.querySelectorAll(".tabs button").forEach(b => { if (b.dataset.tab === navTab) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
   $("title").textContent = TITLES[tab];
-  if (tab === "games") renderGames();
+  $("backBtn").hidden = tab !== "match";
+  $("title").hidden = tab === "match";
+  if (tab === "games") { renderList(); sync(); }
   if (tab === "me") renderMe();
   if (tab === "prog") renderProgress();
-  if (tab === "match") { renderHome(); sync(); }
-  window.scrollTo(0, 0);
+  if (tab === "match") {
+    if (!opt.loading) renderMatchView();
+    if (!opt.fromPop) { if (history.state?.v === "match") history.replaceState({ v: "match", id: viewing }, ""); else history.pushState({ v: "match", id: viewing }, ""); }
+  }
+  window.scrollTo(0, tab === "games" && opt.restore ? listScroll : 0);
 }
-document.querySelector(".tabs").addEventListener("click", e => { const b = e.target.closest("button[data-tab]"); if (b) show(b.dataset.tab); });
+function goBack() { if (history.state?.v === "match") history.back(); else show("games", { restore: true }); }
+$("backBtn").addEventListener("click", goBack);
+addEventListener("popstate", e => {
+  if (e.state?.v === "match" && e.state.id) { viewing = e.state.id; show("match", { fromPop: true }); }
+  else if (!$("tab-match").hidden) show("games", { fromPop: true, restore: true });
+});
+document.querySelector(".tabs").addEventListener("click", e => {
+  const b = e.target.closest("button[data-tab]"); if (!b) return;
+  if (history.state?.v === "match") history.replaceState({ v: "list" }, "");
+  show(b.dataset.tab, { restore: b.dataset.tab === "games" && !$("tab-match").hidden });
+});
 
 /* ---------- тип игры ---------- */
 const MODES = { 1: "All Pick", 2: "Captains Mode", 3: "Random Draft", 4: "Single Draft", 5: "All Random", 12: "Least Played", 16: "Captains Draft", 18: "Ability Draft", 22: "All Pick", 23: "Турбо" };
@@ -213,7 +232,7 @@ document.addEventListener("click", e => {
   const b = e.target.closest("[data-f],[data-p]"); if (!b) return;
   if (b.dataset.f) S.filter = b.dataset.f; else S.pos = b.dataset.p;
   save();
-  if (!$("tab-games").hidden) renderGames(); else { viewing = null; renderHome(); }
+  if (!$("tab-games").hidden) renderList();
 });
 function filterFold() {
   const t = !S.filter || S.filter === "all" ? "все игры" : TYPES[S.filter].toLowerCase();
@@ -400,6 +419,8 @@ let lastMatch = null;
 $("linkForm").addEventListener("submit", e => { e.preventDefault(); const id = parseMatchId($("link").value); if (!id) { toast("Не нашёл номер матча в ссылке"); return; } openMatch(id); });
 
 async function openMatch(id, forceSlot) {
+  if ($("tab-match").hidden) show("match", { loading: true });
+  $("ask").innerHTML = "";
   const out = $("matchOut");
   out.innerHTML = `<div class="loading">Загружаю матч ${esc(id)}…</div>`;
   $("go").disabled = true;
@@ -415,8 +436,8 @@ async function openMatch(id, forceSlot) {
     const r = analyze(m, p);
     storeGame(r);
     viewing = r.match_id;
-    renderReport(r);
-    renderHome(true);
+    history.replaceState({ v: "match", id: viewing }, "");
+    renderMatchView();
     $("link").value = "";
   } catch (err) {
     out.innerHTML = `<div class="notice">${err.code === "notfound" ? "Матч не найден. Проверь ссылку или номер." : err.code === "rate" ? "OpenDota просит подождать минуту: слишком много запросов." : "Не получилось загрузить матч. Проверь интернет и попробуй ещё раз."}</div>`;
@@ -566,6 +587,7 @@ document.addEventListener("toggle", e => {
   $("matchOut").addEventListener("touchend", e => {
     if (!ok) return; const t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy;
     if (Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 1.6) return;
+    if (sx < 28 && dx > 0) { goBack(); return; }
     const btns = document.querySelectorAll(".rnav [data-nav]"), b = dx < 0 ? btns[1] : btns[0];
     if (b && b.dataset.nav) { $("matchOut").classList.add(dx < 0 ? "slide-l" : "slide-r"); openStored(b.dataset.nav); }
   }, { passive: true });
@@ -669,7 +691,7 @@ async function reanalyze(id, pos) {
     const p = (slot != null && m.players.find(x => x.player_slot === slot)) || (S.account && m.players.find(x => String(x.account_id) === String(S.account)));
     if (!p) { openMatch(id); return; }
     const r = analyze(m, p, pos || null);
-    storeGame(r); viewing = r.match_id; renderReport(r); renderHome(true);
+    storeGame(r); viewing = r.match_id; renderMatchView();
   } catch (err) { toast(err.code === "rate" ? "OpenDota просит подождать минуту" : "Не получилось обновить разбор"); }
 }
 $("matchOut").addEventListener("click", e => {
@@ -682,7 +704,7 @@ $("matchOut").addEventListener("click", e => {
 function linkAccount(id, name) {
   S.account = String(id); S.nick = name || null; save();
   toast(name ? `Привязал: ${name}` : "Аккаунт привязан");
-  renderHome(); sync(true);
+  renderList(); sync(true);
 }
 $("findForm").addEventListener("submit", async e => {
   e.preventDefault();
@@ -707,10 +729,9 @@ $("findOut").addEventListener("click", e => { const b = e.target.closest("[data-
 /* ---------- главный экран и автоматический разбор ---------- */
 let viewing = null, syncing = false, lastSync = 0, tiltDismissed = false;
 const setSync = t => { $("syncText").textContent = t; };
-function renderHome(keepReport) {
+function renderList() {
   const linked = !!S.account;
   $("onboard").hidden = linked; $("syncBar").hidden = !linked;
-  const withRep = byFilter(S.games.filter(g => g.rep));
   const tb = $("tiltBox");
   if (tb) {
     let streak = 0; for (let i = S.games.length - 1; i >= 0 && !S.games[i].win; i--) streak++;
@@ -718,26 +739,24 @@ function renderHome(keepReport) {
     tb.hidden = !(on("tilt") && linked && streak >= 2 && recent && !tiltDismissed);
     if (!tb.hidden) tb.querySelector("b").textContent = `${streak} ${streak < 5 ? "поражения" : "поражений"} подряд.`;
   }
-  if (!keepReport) {
-    const g = (viewing && withRep.find(x => x.match_id === viewing)) || withRep[withRep.length - 1];
-    if (g) { viewing = g.match_id; renderReport(g.rep); }
-    else $("matchOut").innerHTML = linked ? "" : `<div class="empty"><span>Или вставь ссылку на один матч в блоке «Разобрать матч по ссылке» ниже.</span></div>`;
-  }
-  const list = withRep.slice(-6).reverse();
   const fb = $("focusBox");
   if (fb) {
     const last10 = S.games.filter(g => g.rep).slice(-10), cnt = {};
     last10.forEach(g => (g.probs || []).filter(p => PROBLEMS[p] && !PROBLEMS[p].hidden).forEach(p => cnt[p] = (cnt[p] || 0) + 1));
     const top = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0];
-    const posCnt = {}; last10.forEach(g => g.pos && (posCnt[g.pos] = (posCnt[g.pos] || 0) + 1));
-    const mainPos = +(Object.entries(posCnt).sort((a, b) => b[1] - a[1])[0] || [1])[0];
     fb.hidden = !(on("focus") && top && top[1] >= 3 && last10.length >= 5);
-    if (!fb.hidden) fb.innerHTML = `<small>Фокус</small><b>${esc(PROBLEMS[top[0]].t)}</b><span class="hint">в ${top[1]} из ${last10.length} последних игр${tipsFor(top[0], mainPos)[0] ? " · " + esc(tipsFor(top[0], mainPos)[0]) : ""}</span>`;
+    if (!fb.hidden) fb.innerHTML = `<small>Фокус</small><b>${esc(PROBLEMS[top[0]].t)}</b><span class="hint">в ${top[1]} из ${last10.length} последних игр${tipsFor(top[0], mainPos())[0] ? " · " + esc(tipsFor(top[0], mainPos())[0]) : ""}</span>`;
   }
-  $("recentBox").hidden = !S.games.some(g => g.rep);
-  $("homeFilter").innerHTML = on("filters") ? filterFold() : "";
-  $("recent").innerHTML = list.map(x => `<button type="button" class="item${x.match_id === viewing ? " cur" : ""}" data-mid="${x.match_id}">${heroImg(x.hero)}<div><b>${esc(heroName(x.hero))}</b><small class="num">${metaLine(x, false)}</small></div><span class="lr">${on("grade") ? gradeHTML(gradeOf(x.rep)) : ""}<i class="dot ${x.win ? "w" : "l"}" title="${x.win ? "Победа" : "Поражение"}"></i></span></button>`).join("") || `<p class="hint">Игр с такими фильтрами пока нет.</p>`;
-  if (withRep.length > 6) $("recent").insertAdjacentHTML("beforeend", `<button type="button" class="linkbtn allbtn" data-goto="games">Все игры · ${withRep.length}</button>`);
+  renderGames();
+}
+function mainPos() {
+  const c = {}; S.games.slice(-10).forEach(g => g.pos && (c[g.pos] = (c[g.pos] || 0) + 1));
+  return +(Object.entries(c).sort((a, b) => b[1] - a[1])[0] || [1])[0];
+}
+function renderMatchView() {
+  const g = S.games.find(x => String(x.match_id) === String(viewing));
+  if (g?.rep) { renderReport(g.rep); renderAsk(g.rep); }
+  else { $("matchOut").innerHTML = `<div class="empty"><span>Выбери игру в списке матчей.</span></div>`; renderAsk(null); }
 }
 function metaLine(x, withDate) {
   const parts = [];
@@ -751,10 +770,11 @@ function metaLine(x, withDate) {
 function firstProb(g) { return (g.probs || []).find(p => PROBLEMS[p] && !PROBLEMS[p].hidden); }
 function openStored(id) {
   const g = S.games.find(x => String(x.match_id) === String(id));
-  if (g?.rep) { viewing = g.match_id; renderReport(g.rep); renderHome(true); window.scrollTo(0, 0); }
-  else openMatch(id);
+  if (!g?.rep) { openMatch(id); return; }
+  viewing = g.match_id;
+  if ($("tab-match").hidden) show("match");
+  else { history.replaceState({ v: "match", id: viewing }, ""); renderMatchView(); window.scrollTo(0, 0); }
 }
-$("recent").addEventListener("click", e => { if (e.target.closest("[data-goto]")) { show("games"); return; } const b = e.target.closest("[data-mid]"); if (b) openStored(b.dataset.mid); });
 $("syncBtn").addEventListener("click", () => sync(true));
 
 async function sync(force) {
@@ -768,7 +788,7 @@ async function sync(force) {
     const now = Date.now() / 1000;
     let patched = false;
     for (const x of list) { const g = S.games.find(y => y.match_id === x.match_id); if (g && g.mode == null) { g.lobby = x.lobby_type; g.mode = x.game_mode; if (g.rep) { g.rep.lobby = x.lobby_type; g.rep.mode = x.game_mode; } patched = true; } }
-    if (patched) { save(); renderHome(true); }
+    if (patched) { save(); refreshList(); }
     const todo = list.filter(x => { const g = S.games.find(y => y.match_id === x.match_id); return !g || !g.rep || g.v !== ANALYSIS_V || (!g.parsed && now - x.start_time < 2 * 86400); }).slice(0, 10);
     let n = 0, fresh = 0;
     for (const x of todo) {
@@ -780,7 +800,7 @@ async function sync(force) {
           const old = S.games.find(g => g.match_id === x.match_id && g.rep);
           const had = !!old;
           const r = analyze(m, p, old?.posManual ? old.pos : null); storeGame(r); if (!had) fresh++;
-          if (n === 1) { viewing = null; renderHome(); }
+          if (n === 1) refreshList();
           S.requested = S.requested || [];
           if (!r.parsed && now - x.start_time < 2 * 86400 && !S.requested.includes(x.match_id)) { S.requested = S.requested.concat(x.match_id).slice(-60); save(); fetch(API + "/request/" + x.match_id, { method: "POST" }).catch(() => {}); }
         }
@@ -791,14 +811,14 @@ async function sync(force) {
     const waiting = S.games.filter(g => !g.parsed && now - g.at < 2 * 86400).length;
     if (!$("syncText").textContent.startsWith("OpenDota"))
       setSync((fresh ? `Новых игр разобрано: ${fresh}.` : "Новых игр нет.") + (waiting ? ` ${waiting} ждут подробных данных — обновлю позже.` : " Всё разобрано."));
-    if (fresh) viewing = null;
-    renderHome();
+    refreshList();
     if (todo.length === 10 && list.length > 10) setTimeout(() => sync(true), 20000);
   } catch (err) {
     setSync(err.code === "rate" ? "OpenDota просит подождать минуту." : err.code === "notfound" ? "Профиль не найден. Проверь привязку в «Профиле»." : "Не получилось проверить игры. Проверь интернет.");
   } finally { syncing = false; $("syncBtn").disabled = false; }
 }
-document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("tab-match").hidden) sync(); });
+const refreshList = () => { if (!$("tab-games").hidden) renderList(); };
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("tab-games").hidden) sync(); });
 
 $("tiltX").addEventListener("click", () => { tiltDismissed = true; $("tiltBox").hidden = true; });
 
@@ -902,14 +922,14 @@ async function renderProgress() {
     if (tok === progToken) { parts.err = ""; draw(); if (e.code === "rate") toast("OpenDota просит подождать минуту"); }
   }
 }
-$("progOut").addEventListener("click", e => { const b = e.target.closest("[data-open]"); if (b) { viewing = +b.dataset.open; show("match"); } });
+$("progOut").addEventListener("click", e => { const b = e.target.closest("[data-open]"); if (b) openStored(b.dataset.open); });
 
 /* ---------- матчи ---------- */
 function renderGames() {
   const g = byFilter(S.games).slice().reverse();
   $("gamesFilter").innerHTML = S.games.length && on("filters") ? filterFold() : "";
   if (S.games.length && !g.length) { $("summary").innerHTML = ""; $("games").innerHTML = `<div class="empty"><span>Игр с такими фильтрами пока нет.</span></div>`; return; }
-  if (!g.length) { $("summary").innerHTML = ""; $("games").innerHTML = `<div class="empty"><b>Пока пусто</b><span>Разбери первый матч во вкладке «Разбор», и он появится здесь.</span></div>`; return; }
+  if (!g.length) { $("summary").innerHTML = ""; $("games").innerHTML = `<div class="empty"><b>Пока пусто</b><span>Привяжи аккаунт выше или разбери матч по ссылке внизу.</span></div>`; return; }
   const last = byFilter(S.games).slice(-20);
   const avg = f => { const v = last.map(f).filter(Number.isFinite); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
   const wr = Math.round(last.filter(x => x.win).length / last.length * 100);
@@ -917,17 +937,209 @@ function renderGames() {
   const lh = avg(x => x.lh10), d = avg(x => x.d), ob = avg(x => x.obs);
   const cnt = {}; last.forEach(x => (x.probs || []).filter(p => PROBLEMS[p] && !PROBLEMS[p].hidden).forEach(p => cnt[p] = (cnt[p] || 0) + 1));
   const rep = Object.entries(cnt).filter(([, c]) => c >= 2).sort((a, b) => b[1] - a[1]).slice(0, 3);
-  $("summary").innerHTML = !on("s_summary") ? "" : `<div class="block"><h2>Сводка: ${plural(last.length, "игра", "игры", "игр")}</h2>
+  $("summary").innerHTML = !on("s_summary") ? "" : fold("summary", "Сводка", `${wr}% побед · ${plural(last.length, "игра", "игры", "игр")}`, `
     <div class="sumgrid">
       <div class="kpi"><b>${wr}%</b><span>побед</span></div>
       ${supView ? `<div class="kpi"><b>${ob == null ? "—" : ob.toFixed(1)}</b><span>обсерверов</span></div>` : `<div class="kpi"><b>${lh == null ? "—" : Math.round(lh)}</b><span>доб. к 10:00</span></div>`}
       <div class="kpi ${d != null && d > 7 ? "bad" : ""}"><b>${d == null ? "—" : d.toFixed(1)}</b><span>смертей</span></div>
     </div>
-    ${on("s_repeat") && rep.length ? `<div class="prob"><h3>Повторяется</h3>${rep.map(([id, c]) => `<p>${esc(PROBLEMS[id].t)} — в ${c} из ${last.length} игр</p>`).join("")}</div>` : ""}
-  </div>`;
+    ${on("s_repeat") && rep.length ? `<div class="prob"><h3>Повторяется</h3>${rep.map(([id, c]) => `<p>${esc(PROBLEMS[id].t)} — в ${c} из ${last.length} игр</p>`).join("")}</div>` : ""}`);
   $("games").innerHTML = g.map(x => `<button type="button" class="item" data-mid="${x.match_id}">${heroImg(x.hero)}<div><b>${esc(heroName(x.hero))}</b><small class="num">${metaLine(x, true)}</small></div><span class="lr">${on("grade") ? gradeHTML(gradeOf(x.rep)) : ""}<i class="dot ${x.win ? "w" : "l"}" title="${x.win ? "Победа" : "Поражение"}"></i></span></button>`).join("");
 }
-$("games").addEventListener("click", e => { const b = e.target.closest("[data-mid]"); if (b) { viewing = +b.dataset.mid; show("match"); } });
+$("games").addEventListener("click", e => { const b = e.target.closest("[data-mid]"); if (b) openStored(b.dataset.mid); });
+
+/* ================= ПОМОЩНИК =================
+   Отвечает по твоим же играм, без нейросети: распознаёт тему вопроса и считает ответ по данным. */
+const GN = { A: 4, B: 3, C: 2, D: 1, F: 0 };
+let askReport = null;
+function askChips(r) {
+  const c = [];
+  if (r) c.push(r.win ? "Почему я выиграл эту игру?" : "Почему я проиграл эту игру?", "Что делать в следующей игре?");
+  if (r && r.items?.length) c.push("Нормально ли я собрал предметы?");
+  c.push("Почему я проигрываю?", "Какого героя мне брать?", "Как поднять добивания?", "Почему я часто умираю?", "Во сколько мне лучше играть?", "Что изменилось за неделю?");
+  return c;
+}
+function renderAsk(r) {
+  const box = $("ask"); askReport = r;
+  if (!on("assistant")) { box.innerHTML = ""; return; }
+  box.innerHTML = `<div class="sect-t">Помощник</div>
+    <div class="chat" id="chatLog"><div class="msg bot">Спроси что угодно о своих играх — или выбери вопрос ниже.</div></div>
+    <div class="qchips" id="qchips">${askChips(r).map(q => `<button type="button" class="qchip" data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div>
+    <form id="askForm" class="askform"><input id="askInput" autocomplete="off" enterkeyhint="send" placeholder="Например: как мне играть на Riki?" aria-label="Вопрос помощнику"><button type="submit" class="send" aria-label="Отправить"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button></form>`;
+}
+$("ask").addEventListener("click", e => { const b = e.target.closest("[data-q]"); if (b) askQ(b.dataset.q); });
+$("ask").addEventListener("submit", e => { e.preventDefault(); const i = $("askInput"); const q = i.value.trim(); if (q) { i.value = ""; askQ(q); } });
+function askQ(q) {
+  const log = $("chatLog"); if (!log) return;
+  log.insertAdjacentHTML("beforeend", `<div class="msg me">${esc(q)}</div><div class="msg bot typing"><i></i><i></i><i></i></div>`);
+  log.lastElementChild.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  setTimeout(() => {
+    let html; try { html = answer(q, askReport); } catch (e) { html = "Не получилось посчитать ответ. Попробуй другой вопрос."; }
+    const t = log.querySelector(".typing"); if (t) { t.classList.remove("typing"); t.innerHTML = html; t.scrollIntoView({ block: "nearest", behavior: "smooth" }); }
+  }, 450);
+}
+const avgOf = (arr, f) => { const v = arr.map(f).filter(Number.isFinite); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+const r1 = v => (Math.round(v * 10) / 10).toString().replace(".", ",");
+const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
+const B = s => `<b>${esc(s)}</b>`;
+function answer(q, r) {
+  q = q.toLowerCase().replace(/ё/g, "е");
+  const G = S.games.filter(g => g.rep), last = G.slice(-20), mp = mainPos();
+  const need = n => G.length < n ? `Мне нужно хотя бы ${n} разобранные игры, а пока их ${G.length}. Привяжи аккаунт или разбери ещё пару матчей.` : null;
+  const heroHit = Object.entries(HEROES).find(([, h]) => h.n.length > 3 && q.includes(h.n.toLowerCase()));
+  if (/^(привет|здаров|хай|hello|hi)\b/.test(q)) return "Привет! Я считаю ответы по твоим играм. Спроси, например, почему ты проигрываешь или какого героя брать.";
+  if (heroHit) return heroAns(+heroHit[0], G);
+  if (r && /(эт(у|ой|а|от) (игр|матч|катк))|почему (я )?(проиграл|выиграл|слил)\b/.test(q)) return thisGameAns(r, G);
+  if (/следующ|что делать|как (мне )?(улучш|стать лучше|расти|апнуть)|совет/.test(q)) return nextAns(r, G);
+  if (/предмет|сборк|айтем|тайминг|bkb|бкб|закуп/.test(q)) return itemsAns(r);
+  if (/проигр|слива|не расту|не апа|луз|минус/.test(q)) return need(5) || loseAns(last);
+  if (/добив|ласт|фарм|gpm|золот|крип/.test(q)) return need(3) || lhAns(G, mp);
+  if (/умира|смерт|фид|умер|дохн/.test(q)) return need(3) || deathAns(G);
+  if (/вард|обзор|сентри|деварж|дьюард/.test(q)) return need(3) || wardAns(G);
+  if (/геро|кого брать|кем игра|пик|пул/.test(q)) return need(3) || heroPickAns(G);
+  if (/врем|когда|во сколько|ноч|утр|вечер|сесси|подряд игр/.test(q)) return timeAns(G);
+  if (/недел|измени|прогресс|тренд|лучше стал|хуже стал|динамик/.test(q)) return need(6) || trendAns(last);
+  if (/тильт|перерыв|сколько игр|остановит|устал/.test(q)) return tiltAns();
+  if (/позици|роль|мид|керри|оффлейн|офлейн|саппорт|сапорт/.test(q)) return need(4) || posAns(G);
+  if (/ммр|mmr|ранг|звани|медал/.test(q)) return rankAns();
+  return `Пока я понимаю вопросы о твоих играх: ${B("героях")}, ${B("добиваниях")}, ${B("смертях")}, ${B("предметах")}, ${B("вардах")}, ${B("времени игры")}, ${B("позициях")} и ${B("прогрессе")}. Можно назвать героя по-английски — например, «как я играю на Riki?». Или нажми вопрос ниже.`;
+}
+function thisGameAns(r, G) {
+  const probs = (r.top || []).filter(p => !PROBLEMS[p.id]?.hidden);
+  let t = `${r.win ? "Ты выиграл" : "Ты проиграл"} на ${B(heroName(r.hero))} (поз. ${r.pos}), оценка — ${B(gradeOf(r) || "—")}. `;
+  if (!probs.length) t += r.win ? "Явных ошибок я не нашёл — хорошая игра." : "Явных личных ошибок нет: похоже, игру решила команда или драфт.";
+  else t += `Главное: ${B(probs[0].t.toLowerCase())} — ${esc(probs[0].why)}`;
+  if (probs.length > 1) t += `<br>Ещё: ${probs.slice(1).map(p => esc(p.t.toLowerCase())).join(", ")}.`;
+  if (r.goods?.length) t += `<br>Хорошо было: ${esc(r.goods[0])}`;
+  const same = G.filter(g => g.hero === r.hero && g.match_id !== r.match_id);
+  if (same.length >= 2) { const d = avgOf(same, g => g.d); if (d != null && r.d > d + 2) t += `<br>Смертей больше, чем обычно у тебя на этом герое (${r.d} против ${r1(d)}).`; }
+  return t;
+}
+function nextAns(r, G) {
+  const parts = [];
+  let streak = 0; for (let i = S.games.length - 1; i >= 0 && !S.games[i].win; i--) streak++;
+  if (streak >= 2) parts.push(`Сначала перерыв: у тебя ${streak} поражения подряд.`);
+  if (r?.goal) parts.push(`Задача из этой игры: ${B(r.goal)}.`);
+  const cnt = {}; G.slice(-10).forEach(g => (g.probs || []).filter(p => PROBLEMS[p] && !PROBLEMS[p].hidden).forEach(p => cnt[p] = (cnt[p] || 0) + 1));
+  const top = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0];
+  if (top && top[1] >= 2) { const tip = tipsFor(top[0], mainPos())[0]; parts.push(`Чаще всего повторяется ${B(PROBLEMS[top[0]].t.toLowerCase())} — в ${top[1]} из ${Math.min(10, G.length)} игр.${tip ? " " + esc(tip) + "." : ""}`); }
+  return parts.join("<br>") || "Пока мало данных. Разбери ещё пару игр — и я подскажу, на чём сосредоточиться.";
+}
+function itemsAns(r) {
+  if (!r) return "Открой разбор конкретной игры — я сравню твои тайминги с другими игроками на этом герое.";
+  if (!r.items?.length) return "В этой игре нет данных о покупках: OpenDota ещё не обработала запись.";
+  const late = [], fast = [];
+  r.items.slice(0, 4).forEach(i => { const d = IC["t" + r.hero + ":" + i.k]?.d; if (!d) return; if (i.t <= d.p25) fast.push(i); else if (i.t - d.med >= Math.max(120, d.med * 0.2)) late.push({ i, d }); });
+  let t = "";
+  if (late.length) t += `Позже обычного: ${late.map(x => `${B(itemName(x.i.k))} на ${mmss(x.i.t)} (обычно ${mmss(x.d.med)})`).join(", ")}. `;
+  if (fast.length) t += `Быстрее большинства: ${fast.map(i => B(itemName(i.k))).join(", ")}. `;
+  const pop = IC["p" + r.hero]?.d;
+  if (pop?.length) { const mine = new Set(r.items.map(i => i.k)), miss = pop.slice(0, 5).filter(k => !mine.has(k)); if (miss.length && r.dur > 1500) t += `Из популярного на этом герое не было: ${miss.slice(0, 3).map(k => esc(itemName(k))).join(", ")}.`; }
+  return t || "Открой строку «Предметы» в разборе — я загружу сравнение, и потом смогу ответить подробнее.";
+}
+function loseAns(last) {
+  const L = last.filter(g => !g.win), W = last.filter(g => g.win);
+  if (L.length < 2) return `В последних ${last.length} играх у тебя всего ${L.length} поражение — проигрывать ты почти перестал.`;
+  const cnt = {}; L.forEach(g => (g.probs || []).filter(p => PROBLEMS[p] && !PROBLEMS[p].hidden).forEach(p => cnt[p] = (cnt[p] || 0) + 1));
+  const top = Object.entries(cnt).sort((a, b) => b[1] - a[1]).slice(0, 2);
+  let t = `Из последних ${last.length} игр проиграно ${L.length}. `;
+  if (top.length) t += `В поражениях чаще всего: ${top.map(([id, c]) => `${B(PROBLEMS[id].t.toLowerCase())} (${c} из ${L.length})`).join(" и ")}. `;
+  const dl = avgOf(L, g => g.d), dw = avgOf(W, g => g.d);
+  if (dl != null && dw != null && dl - dw >= 1.5) t += `<br>В проигрышах ты умираешь заметно чаще: ${r1(dl)} против ${r1(dw)} в победах.`;
+  const ll = avgOf(L, g => g.lh10), lw = avgOf(W, g => g.lh10);
+  if (ll != null && lw != null && lw - ll >= 5) t += `<br>И фармишь хуже на линии: ${Math.round(ll)} добиваний к 10:00 против ${Math.round(lw)}.`;
+  return t;
+}
+function lhAns(G, mp) {
+  const C = G.filter(g => g.pos && g.pos <= 3 && Number.isFinite(g.lh10));
+  if (C.length < 3) return "Добивания считаю по играм на коре (позиции 1–3), а таких пока мало.";
+  const l10 = C.slice(-10), avg = avgOf(l10, g => g.lh10), best = C.reduce((b, g) => g.lh10 > b.lh10 ? g : b);
+  const goal = (RULES[mp] && RULES[mp].lhGoal) || 45, tip = (PROBLEMS.lh.tips[mp] || PROBLEMS.lh.tips[1])[0];
+  return `В среднем у тебя ${B(Math.round(avg) + " добиваний")} к 10:00 за последние ${l10.length} игр на коре. Для позиции ${mp} цель — ${goal}+. Лучшая игра — ${best.lh10} на ${esc(heroName(best.hero))}.<br>${esc(tip)}.`;
+}
+function deathAns(G) {
+  const l10 = G.slice(-10), avg = avgOf(l10, g => g.d);
+  const early = l10.filter(g => (g.probs || []).includes("early")).length;
+  const low = G.filter(g => g.d <= 4), high = G.filter(g => g.d > 6);
+  let t = `За последние ${l10.length} игр в среднем ${B(r1(avg) + " смертей")}. `;
+  if (early) t += `В ${early} из них ты умирал на линии больше нормы. `;
+  if (low.length >= 3 && high.length >= 3) t += `<br>Когда ты умираешь 4 раза или меньше, ты выигрываешь ${B(pct(low.filter(g => g.win).length, low.length) + "%")}, а когда больше 6 — ${pct(high.filter(g => g.win).length, high.length)}%.`;
+  return t + `<br>${esc((PROBLEMS.deaths.tips[mainPos()] || PROBLEMS.deaths.tips.all)[0])}.`;
+}
+function wardAns(G) {
+  const sup = G.filter(g => g.pos >= 4 && Number.isFinite(g.obs));
+  if (sup.length < 2) return "Варды я оцениваю в играх на саппорте (позиции 4–5), а таких у тебя в последних играх почти нет.";
+  const a = avgOf(sup.slice(-10), g => g.obs), dur = avgOf(sup.slice(-10), g => g.dur / 60);
+  return `На саппорте ты ставишь в среднем ${B(r1(a) + " обсерверов")} за игру (~${Math.round(dur)} мин). Нормально — примерно 1 обсервер на 5 минут, то есть около ${Math.round(dur / 5)}. ${a < dur / 6 ? "Ставь чаще: " + esc(PROBLEMS.wards.tips[5][0]).toLowerCase() + "." : "С обзором у тебя всё в порядке."}`;
+}
+function heroStats(G) {
+  const by = {}; G.forEach(g => { const h = by[g.hero] || (by[g.hero] = { h: g.hero, n: 0, w: 0, gr: 0, gc: 0 }); h.n++; if (g.win) h.w++; const gr = gradeOf(g.rep); if (gr) { h.gr += GN[gr]; h.gc++; } });
+  return Object.values(by);
+}
+function heroPickAns(G) {
+  const hs = heroStats(G).filter(h => h.n >= 2).sort((a, b) => (b.w / b.n + (b.gc ? b.gr / b.gc / 10 : 0)) - (a.w / a.n + (a.gc ? a.gr / a.gc / 10 : 0)));
+  const all = IC["ph" + S.account]?.d;
+  let t = "";
+  if (hs.length) {
+    t += `В последних играх лучше всего идёт ${hs.slice(0, 2).map(h => `${B(heroName(h.h))} (${h.w} из ${h.n})`).join(" и ")}.`;
+    const worst = hs[hs.length - 1]; if (hs.length >= 3 && worst.w / worst.n < 0.4) t += ` А на ${B(heroName(worst.h))} — ${worst.w} из ${worst.n}, его лучше пока отложить.`;
+  }
+  if (all?.length) { const good = all.filter(h => h.games >= 20).sort((a, b) => b.win / b.games - a.win / a.games)[0]; if (good) t += `<br>За всё время самый успешный — ${B(heroName(good.hero_id))}: ${pct(good.win, good.games)}% побед за ${good.games} игр.`; }
+  return t || "Пока мало повторов героев. Сыграй по 2–3 игры на своих героях — и я сравню их.";
+}
+function heroAns(id, G) {
+  const L = G.filter(g => g.hero === id), all = (IC["ph" + S.account]?.d || []).find(h => h.hero_id === id);
+  if (!L.length && !all) return `На ${B(heroName(id))} у меня пока нет твоих разобранных игр.`;
+  let t = `${B(heroName(id))}: `;
+  if (L.length) {
+    const grades = L.map(g => gradeOf(g.rep)).filter(Boolean), gAvg = grades.length ? grades.reduce((s, g) => s + GN[g], 0) / grades.length : null;
+    const gl = gAvg == null ? "" : ["F", "D", "C", "B", "A"][Math.round(gAvg)];
+    t += `в разобранных играх ${plural(L.filter(g => g.win).length, "победа", "победы", "побед")} из ${L.length}${gl ? `, средняя оценка ${B(gl)}` : ""}. `;
+    const cnt = {}; L.forEach(g => (g.probs || []).filter(p => PROBLEMS[p] && !PROBLEMS[p].hidden).forEach(p => cnt[p] = (cnt[p] || 0) + 1));
+    const top = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0];
+    if (top && top[1] >= 2) t += `Чаще всего на нём: ${esc(PROBLEMS[top[0]].t.toLowerCase())}. `;
+  }
+  if (all) t += `За всё время — ${pct(all.win, all.games)}% побед за ${all.games} игр.`;
+  const tip = HERO_TIPS[id]; if (tip) t += `<br>Пик силы: ${esc(tip.p)}`;
+  return t;
+}
+function timeAns(G) {
+  const M = IC["pm" + S.account]?.d || G.map(g => ({ t: g.at, w: g.win }));
+  if (M.length < 10) return "Мне нужно больше игр. Открой вкладку «Прогресс» — я загружу историю и потом отвечу.";
+  const parts = [["утром", 6, 12], ["днём", 12, 18], ["вечером", 18, 24], ["ночью", 0, 6]].map(([n, a, b]) => { const l = M.filter(m => { const h = new Date(m.t * 1000).getHours(); return h >= a && h < b; }); return { n, g: l.length, wr: pct(l.filter(m => m.w).length, l.length) }; }).filter(x => x.g >= 5).sort((a, b) => b.wr - a.wr);
+  let t = parts.length ? `Лучше всего ты играешь ${B(parts[0].n)} — ${parts[0].wr}% побед.` + (parts.length > 1 ? ` Хуже всего ${parts[parts.length - 1].n} — ${parts[parts.length - 1].wr}%.` : "") : "";
+  const sorted = M.slice().sort((a, b) => a.t - b.t); let idx = 0; const byIdx = { early: [], late: [] };
+  sorted.forEach((m, i) => { idx = i && m.t - sorted[i - 1].t < 5400 ? idx + 1 : 1; (idx <= 2 ? byIdx.early : byIdx.late).push(m); });
+  if (byIdx.late.length >= 8) t += `<br>Первые 2 игры за вечер ты выигрываешь в ${pct(byIdx.early.filter(m => m.w).length, byIdx.early.length)}% случаев, а третью и дальше — в ${B(pct(byIdx.late.filter(m => m.w).length, byIdx.late.length) + "%")}.`;
+  return t || "Пока не вижу разницы по времени — данных мало.";
+}
+function trendAns(last) {
+  const n = Math.min(5, Math.floor(last.length / 2)), a = last.slice(-2 * n, -n), b = last.slice(-n);
+  const row = (label, f, better, fmt) => { const x = avgOf(a, f), y = avgOf(b, f); if (x == null || y == null) return ""; const d = y - x, good = better === "up" ? d > 0 : d < 0; return `${label}: ${fmt(x)} → ${B(fmt(y))} ${Math.abs(d) < 0.05 * Math.abs(x || 1) ? "(без изменений)" : good ? "↑ лучше" : "↓ хуже"}`; };
+  const gr = g => { const x = gradeOf(g.rep); return x ? GN[x] : NaN; }, gl = v => ["F", "D", "C", "B", "A"][Math.round(v)];
+  return `Сравниваю последние ${n} игр с ${n} перед ними:<br>` + [row("победы", g => g.win ? 100 : 0, "up", v => Math.round(v) + "%"), row("оценка", gr, "up", gl), row("добивания к 10", g => g.lh10, "up", v => String(Math.round(v))), row("смерти", g => g.d, "down", r1)].filter(Boolean).join("<br>");
+}
+function tiltAns() {
+  let streak = 0; for (let i = S.games.length - 1; i >= 0 && !S.games[i].win; i--) streak++;
+  const today = S.games.filter(g => new Date(g.at * 1000).toDateString() === new Date().toDateString()), tw = today.filter(g => g.win).length;
+  let t = today.length ? `Сегодня ${tw}–${today.length - tw}. ` : "Сегодня разобранных игр пока нет. ";
+  if (streak >= 2) t += `${B(streak + " поражения подряд")} — самое время для перерыва на 15–20 минут.`;
+  else if (today.length >= 4) t += "Ты сыграл уже 4+ игры — дальше качество решений обычно падает.";
+  else t += "Признаков тильта не вижу. Играй, но держи правило: стоп после двух поражений подряд.";
+  return t;
+}
+function posAns(G) {
+  const by = {}; G.forEach(g => { if (!g.pos) return; const p = by[g.pos] || (by[g.pos] = { n: 0, w: 0 }); p.n++; if (g.win) p.w++; });
+  const rows = Object.entries(by).filter(([, v]) => v.n >= 2).sort((a, b) => b[1].w / b[1].n - a[1].w / a[1].n);
+  if (!rows.length) return "Пока мало игр на разных позициях, чтобы сравнить.";
+  return `По разобранным играм: ${rows.map(([p, v]) => `${B("поз. " + p)} (${ROLES[p].toLowerCase()}) — ${v.w} из ${v.n}`).join(", ")}. Лучше всего у тебя получается ${B(ROLES[rows[0][0]].toLowerCase())}.`;
+}
+function rankAns() {
+  const pr = IC["pr" + S.account]?.d;
+  if (!pr) return "Открой вкладку «Прогресс» — я загружу твой ранг и потом отвечу.";
+  const rt = pr.rank_tier;
+  return rt ? `Твой ранг — ${B(MEDALS[Math.floor(rt / 10)] + (rt % 10 ? " " + rt % 10 : ""))}. Точный MMR Valve не показывает, поэтому я ориентируюсь на медаль.` : "Ранг не виден: возможно, у тебя мало рейтинговых игр в этом сезоне.";
+}
 
 /* ---------- профиль ---------- */
 const openSecs = new Set();
@@ -1022,8 +1234,9 @@ $("importApply").onclick = () => {
 
 /* ---------- старт ---------- */
 const startId = new URLSearchParams(location.search).get("match");
-show("match");
-loadHeroes().then(() => { if (!$("tab-match").hidden && !startId) renderHome(); });
+history.replaceState({ v: "list" }, "");
+show("games");
+loadHeroes().then(() => { if (!$("tab-games").hidden) renderList(); });
 if (startId) { $("link").value = startId; $("linkBox").open = true; openMatch(parseMatchId(startId)); }
 
 if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
