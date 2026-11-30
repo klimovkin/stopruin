@@ -618,27 +618,38 @@ function renderGames() {
 $("games").addEventListener("click", e => { const b = e.target.closest("[data-mid]"); if (b) { viewing = +b.dataset.mid; show("match"); } });
 
 /* ---------- профиль ---------- */
+const openSecs = new Set();
+const sec = (id, title, sum, body) => `<details class="block sect" data-sec="${id}"${openSecs.has(id) ? " open" : ""}><summary><span class="st">${esc(title)}</span><small class="ss">${esc(sum)}</small><span class="chev" aria-hidden="true"></span></summary><div class="secbody">${body}</div></details>`;
 function renderSettings() {
+  document.querySelectorAll("#settings details.sect").forEach(d => d.open ? openSecs.add(d.dataset.sec) : openSecs.delete(d.dataset.sec));
   const u = S.ui;
   const seg = (key, opts) => `<div class="seg" role="group" data-set="${key}">${Object.entries(opts).map(([v, n]) => `<button type="button" data-v="${v}" aria-pressed="${u[key] === v}">${esc(n)}</button>`).join("")}</div>`;
   const groups = {}; SHOW.forEach(([k, n, g]) => (groups[g] = groups[g] || []).push([k, n]));
   const kCustom = !!(u.kpis && u.kpis.length);
-  $("settings").innerHTML = `
-    <div class="block stack">
-      <h2>Внешний вид</h2>
-      <div class="f"><span>Тема</span>${seg("theme", { auto: "Как в системе", dark: "Тёмная", light: "Светлая" })}</div>
+  const THEMES = { auto: "Как в системе", dark: "Тёмная", light: "Светлая" };
+  const lookSum = [THEMES[u.theme], ACCENTS[u.accent].toLowerCase(), u.density === "compact" ? "компактно" : null, u.font !== "normal" ? ({ small: "мелкий текст", large: "крупный текст" })[u.font] : null].filter(Boolean).join(" · ");
+  const kSum = kCustom ? u.kpis.map(k => KPIS[k]).join(", ") : "Авто по позиции";
+  const gid = { "Разбор матча": "rep", "Списки игр": "lists", "Вкладка «Матчи»": "games" };
+  $("settings").innerHTML =
+    sec("look", "Внешний вид", lookSum, `
+      <div class="f"><span>Тема</span>${seg("theme", THEMES)}</div>
       <div class="f"><span>Цвет акцента</span><div class="swatches" data-set="accent">${Object.entries(ACCENTS).map(([v, n]) => `<button type="button" data-v="${v}" class="sw sw-${v}" aria-pressed="${u.accent === v}" aria-label="${esc(n)}" title="${esc(n)}"></button>`).join("")}</div></div>
       <div class="f"><span>Плотность</span>${seg("density", { normal: "Просторно", compact: "Компактно" })}</div>
-      <div class="f"><span>Размер текста</span>${seg("font", { small: "Мелкий", normal: "Обычный", large: "Крупный" })}</div>
-    </div>
-    <div class="block stack">
-      <h2>Показатели в разборе</h2>
+      <div class="f"><span>Размер текста</span>${seg("font", { small: "Мелкий", normal: "Обычный", large: "Крупный" })}</div>`) +
+    sec("kpi", "Показатели в разборе", kSum, `
       ${seg("kpimode", { auto: "Авто по позиции", custom: "Свои" }).replace(/aria-pressed="(true|false)"/g, "").replace('data-v="auto"', `data-v="auto" aria-pressed="${!kCustom}"`).replace('data-v="custom"', `data-v="custom" aria-pressed="${kCustom}"`)}
-      ${kCustom ? `<p class="hint">Выбери до 6. Порядок — как нажимаешь.</p><div class="kpick">${Object.entries(KPIS).map(([k, n]) => { const i = u.kpis.indexOf(k); return `<button type="button" class="chip" data-kpi="${k}" aria-pressed="${i >= 0}">${i >= 0 ? (i + 1) + ". " : ""}${esc(n)}</button>`; }).join("")}</div>` : `<p class="hint">Керри, мид, оффлейн: KDA, добивания к 10:00, GPM. Саппорты: KDA, обсерверы, участие в драках.</p>`}
-    </div>
-    ${Object.entries(groups).map(([g, list]) => `<div class="block"><h2>${esc(g)}</h2><div class="toggles">${list.map(([k, n]) => `<label class="tg"><span>${esc(n)}</span><input type="checkbox" data-show="${k}" ${on(k) ? "checked" : ""}><i aria-hidden="true"></i></label>`).join("")}</div></div>`).join("")}
-    <button type="button" id="uiReset" class="ghostbtn">Вернуть настройки по умолчанию</button>`;
+      ${kCustom ? `<p class="hint">Выбери до 6. Порядок — как нажимаешь.</p><div class="kpick">${Object.entries(KPIS).map(([k, n]) => { const i = u.kpis.indexOf(k); return `<button type="button" class="chip" data-kpi="${k}" aria-pressed="${i >= 0}">${i >= 0 ? (i + 1) + ". " : ""}${esc(n)}</button>`; }).join("")}</div>` : `<p class="hint">Керри, мид, оффлейн: KDA, добивания к 10:00, GPM. Саппорты: KDA, обсерверы, участие в драках.</p>`}`) +
+    Object.entries(groups).map(([g, list]) => {
+      const onN = list.filter(([k]) => on(k)).length;
+      return sec(gid[g] || g, g, onN === list.length ? "Всё показывается" : `Показано ${onN} из ${list.length}`,
+        `<div class="toggles">${list.map(([k, n]) => `<label class="tg"><span>${esc(n)}</span><input type="checkbox" data-show="${k}" ${on(k) ? "checked" : ""}><i aria-hidden="true"></i></label>`).join("")}</div>`);
+    }).join("") +
+    `<button type="button" id="uiReset" class="ghostbtn">Вернуть настройки по умолчанию</button>`;
 }
+document.getElementById("tab-me").addEventListener("toggle", e => {
+  const d = e.target; if (!d.matches?.("details.sect")) return;
+  if (d.open) openSecs.add(d.dataset.sec); else openSecs.delete(d.dataset.sec);
+}, true);
 $("settings").addEventListener("click", e => {
   const b = e.target.closest("[data-v]");
   if (b) {
@@ -658,9 +669,12 @@ $("settings").addEventListener("click", e => {
 $("settings").addEventListener("change", e => {
   const c = e.target.closest("[data-show]"); if (!c) return;
   S.ui.show[c.dataset.show] = c.checked; save();
+  const d = c.closest("details.sect"); const sm = d?.querySelector(".ss");
+  if (sm) { const all = d.querySelectorAll("[data-show]"), n = [...all].filter(x => x.checked).length; sm.textContent = n === all.length ? "Всё показывается" : `Показано ${n} из ${all.length}`; }
 });
 function renderMe() {
-  renderSettings(); $("acc").value = S.account || ""; $("accName").textContent = S.account ? (S.nick ? `Привязан: ${S.nick}` : `Привязан ID ${S.account}`) : "Не привязан"; $("mmr").value = S.mmr || ""; $("meMsg").textContent = ""; }
+  renderSettings();
+  $("accSum").textContent = S.account ? (S.nick || "ID " + S.account) : "Не привязан"; $("acc").value = S.account || ""; $("accName").textContent = S.account ? (S.nick ? `Привязан: ${S.nick}` : `Привязан ID ${S.account}`) : "Не привязан"; $("mmr").value = S.mmr || ""; $("meMsg").textContent = ""; }
 $("meForm").addEventListener("submit", e => {
   e.preventDefault();
   const raw = $("acc").value.trim();

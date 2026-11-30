@@ -68,27 +68,31 @@
 
   <!-- ПРОФИЛЬ -->
   <section id="tab-me" class="view" hidden>
-    <form id="meForm" class="block stack">
-      <h2>Профиль</h2>
-      <label class="f">Аккаунт Dota (ID или ссылка)
-        <input id="acc" autocomplete="off" placeholder="Ссылка Dotabuff / OpenDota / Steam или Friend ID">
-      </label>
-      <p class="hint" id="accName"></p>
-      <p class="hint">Чтобы найти себя по нику, очисти поле, сохрани и вернись на вкладку «Разбор».</p>
-      <label class="f">Текущий MMR
-        <input id="mmr" type="number" inputmode="numeric" placeholder="Например, 2200">
-      </label>
-      <button class="primary" type="submit">Сохранить</button>
-      <p class="hint" id="meMsg" aria-live="polite"></p>
-    </form>
-    <div id="settings" class="stack" style="gap:14px"></div>
-    <div class="block stack">
-      <h2>Перенос данных</h2>
-      <p class="hint">Данные хранятся на этом устройстве. Чтобы перенести их на другое, скопируй код и вставь его там.</p>
-      <div class="row"><button type="button" id="exportBtn">Скопировать код</button><button type="button" id="importBtn">Вставить код</button></div>
-      <textarea id="ioText" rows="3" hidden placeholder="Вставь сюда код данных"></textarea>
-      <button type="button" id="importApply" class="primary" hidden>Загрузить данные</button>
-    </div>
+    <details class="block sect" data-sec="profile">
+      <summary><span class="st">Профиль</span><small class="ss" id="accSum"></small><span class="chev" aria-hidden="true"></span></summary>
+      <form id="meForm" class="secbody">
+        <label class="f">Аккаунт Dota (ID или ссылка)
+          <input id="acc" autocomplete="off" placeholder="Ссылка Dotabuff / OpenDota / Steam или Friend ID">
+        </label>
+        <p class="hint" id="accName"></p>
+        <p class="hint">Чтобы найти себя по нику, очисти поле, сохрани и вернись на вкладку «Разбор».</p>
+        <label class="f">Текущий MMR
+          <input id="mmr" type="number" inputmode="numeric" placeholder="Например, 2200">
+        </label>
+        <button class="primary" type="submit">Сохранить</button>
+        <p class="hint" id="meMsg" aria-live="polite"></p>
+      </form>
+    </details>
+    <div id="settings" class="sects"></div>
+    <details class="block sect" data-sec="io">
+      <summary><span class="st">Перенос данных</span><small class="ss">На другое устройство</small><span class="chev" aria-hidden="true"></span></summary>
+      <div class="secbody">
+        <p class="hint">Данные хранятся на этом устройстве. Чтобы перенести их на другое, скопируй код и вставь его там.</p>
+        <div class="row"><button type="button" id="exportBtn">Скопировать код</button><button type="button" id="importBtn">Вставить код</button></div>
+        <textarea id="ioText" rows="3" hidden placeholder="Вставь сюда код данных"></textarea>
+        <button type="button" id="importApply" class="primary" hidden>Загрузить данные</button>
+      </div>
+    </details>
     <p class="hint center">#stopruin · данные матчей: OpenDota. Приложение не связано с Valve.</p>
   </section>
 </main>

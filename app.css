@@ -182,3 +182,18 @@ ul.tips{margin:4px 0 0;padding-left:18px;display:grid;gap:3px;font-size:14px;col
 .tg input:checked+i::after{transform:translateX(18px)}
 .tg input:focus-visible+i{outline:2px solid var(--red);outline-offset:2px}
 .ghostbtn{background:transparent;color:var(--mute);border-style:dashed}
+
+/* сворачиваемые разделы настроек */
+#tab-me{gap:8px}
+.sects{display:grid;gap:8px}
+details.sect{padding:0;gap:0}
+details.sect>summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:1fr auto;grid-template-areas:"t c" "s c";align-items:center;column-gap:10px;padding:14px 16px;min-height:56px}
+details.sect>summary::-webkit-details-marker{display:none}
+details.sect>summary:focus-visible{outline:2px solid var(--red);outline-offset:-2px;border-radius:16px}
+details.sect .st{grid-area:t;font-weight:700;font-size:16px}
+details.sect .ss{grid-area:s;color:var(--mute);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+details.sect .chev{grid-area:c;width:10px;height:10px;border-right:2px solid var(--mute);border-bottom:2px solid var(--mute);transform:rotate(45deg);margin-right:4px;transition:transform .15s}
+details.sect[open] .chev{transform:rotate(-135deg)}
+details.sect .secbody{display:grid;gap:12px;padding:0 16px 16px}
+[data-density="compact"] details.sect>summary{padding:10px 12px;min-height:48px}
+[data-density="compact"] details.sect .secbody{padding:0 12px 12px}
