@@ -662,3 +662,16 @@ button.back svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-widt
 #gamesFilter .filter.pos .chip{flex:none;width:30px;padding:0}
 #gamesFilter .filter.pos .chip:first-of-type{width:auto;padding:0 11px}
 #gamesFilter .filter.pos .hint{font-size:13px;margin-right:4px}
+/* фильтр: «Тип» и «Позиция» сворачиваются отдельно */
+.frow{display:flex;align-items:center;gap:6px;min-height:44px}
+.frow .ft{font-weight:700;font-size:16px;margin-right:auto}
+.ftog{display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:0 10px;border-radius:99px;border:1px solid var(--line);background:transparent;color:var(--mute);font-size:13px;font-weight:600}
+.ftog span{color:var(--ink)}
+.ftog.set{color:var(--ink)}
+.ftog .chev{width:6px;height:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(45deg) translateY(-2px);transition:transform .2s}
+.ftog[aria-expanded="true"] .chev{transform:rotate(-135deg) translate(-1px,-1px)}
+.ftog[aria-expanded="true"]{border-color:var(--ink);color:var(--ink)}
+#gamesFilter .filter{margin-top:6px}
+#gamesFilter .filter[hidden]{display:none}
+#gamesFilter .filter.pos .chip:first-of-type{width:auto;padding:0 11px}
+#gamesFilter{border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:4px}

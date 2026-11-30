@@ -235,10 +235,21 @@ document.addEventListener("click", e => {
   if (!$("tab-games").hidden) renderList();
 });
 function filterFold() {
-  const t = !S.filter || S.filter === "all" ? "все игры" : TYPES[S.filter].toLowerCase();
-  const p = !S.pos || S.pos === "all" ? "все позиции" : "позиция " + S.pos;
-  return fold("filter", "Фильтр", esc(t + " · " + p), filterBar());
+  const fo = S.ui.folds || {};
+  const have = new Set(S.games.map(gType).filter(Boolean));
+  const opts = [["all", "Все"], ...Object.entries(TYPES).filter(([k]) => k !== "other" || have.has("other"))];
+  const cur = S.filter || "all", cp = S.pos || "all";
+  const tv = cur === "all" ? "" : TYPES[cur], pv = cp === "all" ? "" : cp;
+  const tg = (id, name, val) => `<button type="button" class="ftog${val ? " set" : ""}" data-ftog="${id}" aria-expanded="${!!fo[id]}">${name}${val ? `<span>${esc(val)}</span>` : ""}<i class="chev" aria-hidden="true"></i></button>`;
+  return `<div class="frow"><span class="ft">Фильтр</span>${tg("ftype", "Тип", tv)}${tg("fpos", "Позиция", pv)}</div>
+    <div class="filter" role="group" aria-label="Тип игр"${fo.ftype ? "" : " hidden"}>${opts.map(([k, n]) => `<button type="button" class="chip" data-f="${k}" aria-pressed="${k === cur}">${esc(n)}</button>`).join("")}</div>
+    <div class="filter pos" role="group" aria-label="Позиция"${fo.fpos ? "" : " hidden"}>${[["all", "Все"], ...[1, 2, 3, 4, 5].map(n => [String(n), String(n)])].map(([k, n]) => `<button type="button" class="chip" data-p="${k}" aria-pressed="${k === cp}" title="${k === "all" ? "Все позиции" : esc(ROLES[k])}">${esc(n)}</button>`).join("")}</div>`;
 }
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-ftog]"); if (!b) return;
+  S.ui.folds = S.ui.folds || {}; S.ui.folds[b.dataset.ftog] = !S.ui.folds[b.dataset.ftog]; save();
+  $("gamesFilter").innerHTML = filterFold();
+});
 const posTag = g => g.pos ? `Поз. ${g.pos}` : "";
 
 /* ================= АНАЛИЗ МАТЧА ================= */
