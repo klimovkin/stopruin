@@ -655,3 +655,10 @@ button.back svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-widt
 .qchip::after{content:none}
 .qchip:active{background:var(--sunk)}
 .qchip.used{color:var(--mute);border-color:transparent;background:var(--sunk)}
+/* фильтр матчей — компактнее */
+#gamesFilter .filter{gap:5px;flex-wrap:nowrap;align-items:center}
+#gamesFilter .filter+.filter{margin-top:6px}
+#gamesFilter .chip{flex:none;min-height:28px;min-width:0;padding:0 11px;font-size:13px;font-weight:600}
+#gamesFilter .filter.pos .chip{flex:none;width:30px;padding:0}
+#gamesFilter .filter.pos .chip:first-of-type{width:auto;padding:0 11px}
+#gamesFilter .filter.pos .hint{font-size:13px;margin-right:4px}
