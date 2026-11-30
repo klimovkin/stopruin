@@ -14,7 +14,7 @@ const KEY = "carry-coach-app-v1";
 let S = { account: null, mmr: null, pool: DEFAULT_POOL.slice(), done: {}, focus: [], games: [] };
 try { const o = JSON.parse(localStorage.getItem(KEY) || "null"); if (o && typeof o === "object") S = Object.assign(S, o); } catch (e) {}
 /* ---------- настройки интерфейса ---------- */
-const UI_DEF = { style: "flat", theme: "auto", accent: "red", density: "normal", font: "normal", kpis: null, show: {} };
+const UI_DEF = { style: "flat", theme: "auto", hue: 3, font: "normal", kpis: null, show: {} };
 S.ui = Object.assign({}, UI_DEF, S.ui || {}); S.ui.show = Object.assign({}, S.ui.show || {});
 const SHOW = [
   ["posrow", "Выбор позиции", "Разбор матча"], ["verdict", "Итог одной фразой", "Разбор матча"], ["kpis", "Показатели", "Разбор матча"],
@@ -26,11 +26,15 @@ const SHOW = [
 ];
 const on = k => S.ui.show[k] !== false;
 const KPIS = { kda: "KDA", lh10: "Добивания к 10:00", lh: "Добивания всего", dn: "Денаи", gpm: "GPM", xpm: "XPM", nw: "Нетворс", hd: "Урон по героям", td: "Урон по вышкам", obs: "Обсерверы", sen: "Сентри", tf: "Участие в драках", stk: "Стаки" };
-const ACCENTS = { red: "Красный", blue: "Синий", green: "Зелёный", purple: "Фиолетовый", orange: "Оранжевый" };
+const PRESETS = [3, 25, 48, 140, 175, 215, 268, 320];
+const OLD_ACCENT = { red: 3, blue: 215, green: 140, purple: 268, orange: 25 };
+if (S.ui.accent) S.ui.hue = OLD_ACCENT[S.ui.accent] ?? S.ui.hue;
+delete S.ui.accent; delete S.ui.density;
+const hueName = h => { h = ((+h % 360) + 360) % 360; return h < 15 || h >= 345 ? "красный" : h < 40 ? "оранжевый" : h < 65 ? "жёлтый" : h < 160 ? "зелёный" : h < 195 ? "бирюзовый" : h < 250 ? "синий" : h < 290 ? "фиолетовый" : "розовый"; };
 function applyUI() {
   const d = document.documentElement, u = S.ui;
   if (u.theme === "auto") delete d.dataset.theme; else d.dataset.theme = u.theme;
-  d.dataset.style = u.style; d.dataset.accent = u.accent; d.dataset.density = u.density; d.dataset.font = u.font;
+  d.dataset.style = u.style; d.dataset.font = u.font; d.style.setProperty("--hue", String(+u.hue || 0));
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) requestAnimationFrame(() => { meta.content = getComputedStyle(d).backgroundColor || "#050405"; });
 }
@@ -627,15 +631,17 @@ function renderSettings() {
   const groups = {}; SHOW.forEach(([k, n, g]) => (groups[g] = groups[g] || []).push([k, n]));
   const kCustom = !!(u.kpis && u.kpis.length);
   const THEMES = { auto: "Как в системе", dark: "Тёмная", light: "Светлая" };
-  const lookSum = [u.style === "glass" ? "Liquid Glass" : null, THEMES[u.theme], ACCENTS[u.accent].toLowerCase(), u.density === "compact" ? "компактно" : null, u.font !== "normal" ? ({ small: "мелкий текст", large: "крупный текст" })[u.font] : null].filter(Boolean).join(" · ");
+  const lookSum = [u.style === "glass" ? "Liquid Glass" : null, THEMES[u.theme], hueName(u.hue), u.font !== "normal" ? ({ small: "мелкий текст", large: "крупный текст" })[u.font] : null].filter(Boolean).join(" · ");
   const kSum = kCustom ? u.kpis.map(k => KPIS[k]).join(", ") : "Авто по позиции";
   const gid = { "Разбор матча": "rep", "Списки игр": "lists", "Вкладка «Матчи»": "games" };
   $("settings").innerHTML =
     sec("look", "Внешний вид", lookSum, `
       <div class="f"><span>Стиль</span>${seg("style", { flat: "Обычный", glass: "Liquid Glass" })}</div>
       <div class="f"><span>Тема</span>${seg("theme", THEMES)}</div>
-      <div class="f"><span>Цвет акцента</span><div class="swatches" data-set="accent">${Object.entries(ACCENTS).map(([v, n]) => `<button type="button" data-v="${v}" class="sw sw-${v}" aria-pressed="${u.accent === v}" aria-label="${esc(n)}" title="${esc(n)}"></button>`).join("")}</div></div>
-      <div class="f"><span>Плотность</span>${seg("density", { normal: "Просторно", compact: "Компактно" })}</div>
+      <div class="f"><span>Цвет акцента</span><div class="huebox">
+        <div class="huerow"><span class="huedot" aria-hidden="true"></span><input type="range" class="hue" id="hueRange" min="0" max="359" step="1" value="${+u.hue || 0}" aria-label="Оттенок акцента"></div>
+        <div class="swatches">${PRESETS.map(h => `<button type="button" class="sw" data-hue="${h}" style="background:hsl(${h} 78% 50%)" aria-pressed="${+u.hue === h}" aria-label="${esc(hueName(h))}" title="${esc(hueName(h))}"></button>`).join("")}</div>
+      </div></div>
       <div class="f"><span>Размер текста</span>${seg("font", { small: "Мелкий", normal: "Обычный", large: "Крупный" })}</div>`) +
     sec("kpi", "Показатели в разборе", kSum, `
       ${seg("kpimode", { auto: "Авто по позиции", custom: "Свои" }).replace(/aria-pressed="(true|false)"/g, "").replace('data-v="auto"', `data-v="auto" aria-pressed="${!kCustom}"`).replace('data-v="custom"', `data-v="custom" aria-pressed="${kCustom}"`)}
@@ -659,6 +665,8 @@ $("settings").addEventListener("click", e => {
     else S.ui[key] = v;
     save(); applyUI(); renderSettings(); return;
   }
+  const hb = e.target.closest("[data-hue]");
+  if (hb) { S.ui.hue = +hb.dataset.hue; save(); applyUI(); renderSettings(); return; }
   const k = e.target.closest("[data-kpi]");
   if (k) {
     const list = S.ui.kpis || [], key = k.dataset.kpi, i = list.indexOf(key);
@@ -667,7 +675,14 @@ $("settings").addEventListener("click", e => {
   }
   if (e.target.closest("#uiReset")) { S.ui = JSON.parse(JSON.stringify(UI_DEF)); save(); applyUI(); renderSettings(); toast("Настройки сброшены"); }
 });
+$("settings").addEventListener("input", e => {
+  if (e.target.id !== "hueRange") return;
+  S.ui.hue = +e.target.value; document.documentElement.style.setProperty("--hue", e.target.value);
+  const sm = e.target.closest("details.sect")?.querySelector(".ss"); if (sm) sm.textContent = sm.textContent.replace(/красный|оранжевый|жёлтый|зелёный|бирюзовый|синий|фиолетовый|розовый/, hueName(S.ui.hue));
+  document.querySelectorAll("#settings [data-hue]").forEach(b => b.setAttribute("aria-pressed", String(+b.dataset.hue === S.ui.hue)));
+});
 $("settings").addEventListener("change", e => {
+  if (e.target.id === "hueRange") { save(); applyUI(); return; }
   const c = e.target.closest("[data-show]"); if (!c) return;
   S.ui.show[c.dataset.show] = c.checked; save();
   const d = c.closest("details.sect"); const sm = d?.querySelector(".ss");
