@@ -649,3 +649,9 @@ button.back svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-widt
 #heatInfo b{font-weight:600}
 .wlr{font-style:normal;font-weight:800;font-size:14px;width:14px;text-align:center;display:block;line-height:1}
 .wlr.w{color:var(--green)}.wlr.l{color:var(--bad)}
+/* вопросы помощника — компактные кнопки в несколько рядов */
+.qchips{display:flex;flex-wrap:wrap;gap:6px;overflow:visible;margin:0;padding:0;border-top:0}
+.qchip{display:inline-flex;width:auto;min-height:32px;padding:0 12px;border:1px solid var(--line);border-radius:99px;font-size:13px;line-height:1.2;white-space:nowrap;background:transparent;color:var(--ink)}
+.qchip::after{content:none}
+.qchip:active{background:var(--sunk)}
+.qchip.used{color:var(--mute);border-color:transparent;background:var(--sunk)}
