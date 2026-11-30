@@ -836,6 +836,30 @@ function spark(vals, opts = {}) {
   return `<svg class="spark" viewBox="0 0 ${W} ${H}" aria-hidden="true"><polyline points="${pts.join(" ")}"/><circle cx="${lx}" cy="${ly}" r="2.6"/></svg>`;
 }
 let progToken = 0;
+/* активность по месяцам: календарь одного месяца, листается стрелками */
+let heatMonth = 0, heatData = [];
+function heatMonthHTML(M, off) {
+  const now = new Date(), first = new Date(now.getFullYear(), now.getMonth() + off, 1), days = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const byDay = {}; M.forEach(m => { const d = new Date(m.t * 1000); d.setHours(0, 0, 0, 0); const k = d.getTime(); const c = byDay[k] || (byDay[k] = { n: 0, w: 0 }); c.n++; if (m.w) c.w++; });
+  const oldest = M.length ? Math.min(...M.map(m => m.t)) * 1000 : Date.now();
+  const canPrev = first.getTime() > oldest, canNext = off < 0;
+  const lead = (first.getDay() + 6) % 7, cells = [];
+  for (let i = 0; i < lead; i++) cells.push(`<i class="hc off"></i>`);
+  let total = 0, wins = 0, active = 0;
+  for (let d = 1; d <= days; d++) {
+    const day = new Date(first.getFullYear(), first.getMonth(), d);
+    if (day > today) { cells.push(`<i class="hc fut"><span>${d}</span></i>`); continue; }
+    const c = byDay[day.getTime()] || { n: 0, w: 0 }; total += c.n; wins += c.w; if (c.n) active++;
+    const lvl = c.n === 0 ? 0 : c.n === 1 ? 1 : c.n <= 3 ? 2 : c.n <= 5 ? 3 : 4;
+    cells.push(`<button type="button" class="hc v${lvl}${day.getTime() === today.getTime() ? " today" : ""}" data-day="${day.getTime()}" data-n="${c.n}" data-w="${c.w}" aria-label="${d}: ${c.n} игр"><span>${d}</span></button>`);
+  }
+  const title = first.toLocaleDateString("ru-RU", { month: "long", year: first.getFullYear() === now.getFullYear() ? undefined : "numeric" });
+  return `<div class="pheathead"><small class="sect-t">Активность</small>
+      <div class="hmonth"><button type="button" class="icon" data-hm="-1" ${canPrev ? "" : "disabled"} aria-label="Предыдущий месяц">‹</button><b>${esc(title)}</b><button type="button" class="icon" data-hm="1" ${canNext ? "" : "disabled"} aria-label="Следующий месяц">›</button></div></div>
+    <div class="hcal"><div class="hwd hint"><span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span>Сб</span><span>Вс</span></div><div class="hcells">${cells.join("")}</div></div>
+    <div class="hfoot"><span class="hint" id="heatInfo">${total ? `${plural(total, "игра", "игры", "игр")} · ${wins}–${total - wins} · ${plural(active, "день", "дня", "дней")}` : "В этом месяце игр нет"}</span><span class="hlegend hint">меньше<i class="hc v0"></i><i class="hc v1"></i><i class="hc v2"></i><i class="hc v3"></i><i class="hc v4"></i>больше</span></div>`;
+}
 async function renderProgress() {
   const out = $("progOut"), tok = ++progToken;
   const G = S.games.filter(g => g.rep), last = G.slice(-20), mp = mainPos();
@@ -932,28 +956,7 @@ async function renderProgress() {
       return `<div class="badge${lvl ? " got l" + lvl : ""}"><i>${esc(ic)}</i><b>${esc(name)}</b><small>${esc(desc)}</small><span class="hint num">${next ? `${n} / ${next}` : `${n} · максимум`}</span></div>`;
     }).join("")}</div>`, `${got} из ${B.length}`);
   }
-  const heatHTML = M => {
-    const WEEKS = 18, today = new Date(); today.setHours(0, 0, 0, 0);
-    const dow = (today.getDay() + 6) % 7, start = new Date(today); start.setDate(today.getDate() - dow - (WEEKS - 1) * 7);
-    const byDay = {}; M.forEach(m => { const d = new Date(m.t * 1000); d.setHours(0, 0, 0, 0); const k = d.getTime(); const c = byDay[k] || (byDay[k] = { n: 0, w: 0 }); c.n++; if (m.w) c.w++; });
-    const cells = [], months = [];
-    let total = 0, active = 0;
-    for (let wk = 0; wk < WEEKS; wk++) {
-      for (let d = 0; d < 7; d++) {
-        const day = new Date(start); day.setDate(start.getDate() + wk * 7 + d);
-        if (d === 0) { const prevM = wk ? new Date(day.getTime() - 7 * 864e5).getMonth() : -1; months.push(day.getMonth() !== prevM ? day.toLocaleDateString("ru-RU", { month: "short" }).replace(".", "") : ""); }
-        if (day > today) { cells.push(`<i class="hc off"></i>`); continue; }
-        const c = byDay[day.getTime()] || { n: 0, w: 0 }; total += c.n; if (c.n) active++;
-        const lvl = c.n === 0 ? 0 : c.n === 1 ? 1 : c.n <= 3 ? 2 : c.n <= 5 ? 3 : 4;
-        cells.push(`<button type="button" class="hc v${lvl}" data-day="${day.getTime()}" data-n="${c.n}" data-w="${c.w}" aria-label="${day.toLocaleDateString("ru-RU", { day: "numeric", month: "long" })}: ${c.n} игр"></button>`);
-      }
-    }
-    return `<section class="pheat"><div class="pheathead"><small class="sect-t">Активность</small><small class="hint">${total} игр за ${WEEKS} недель · ${active} дней</small></div>
-      <div class="hgrid-wrap"><div class="hdays hint"><span></span><span>Пн</span><span></span><span>Ср</span><span></span><span>Пт</span><span></span></div>
-      <div class="hgrid-col"><div class="hmonths hint" style="grid-template-columns:repeat(${WEEKS},1fr)">${months.map(m => `<span>${m}</span>`).join("")}</div>
-      <div class="hgrid" style="grid-template-columns:repeat(${WEEKS},1fr)">${cells.join("")}</div></div></div>
-      <div class="hfoot"><span class="hint" id="heatInfo">Нажми на день</span><span class="hlegend hint">меньше<i class="hc v0"></i><i class="hc v1"></i><i class="hc v2"></i><i class="hc v3"></i><i class="hc v4"></i>больше</span></div></section>`;
-  };
+  const heatHTML = M => { heatData = M; return `<section class="pheat" id="pheat">${heatMonthHTML(M, heatMonth)}</section>`; };
   if (on("p_activity") && G.length) parts.heat = heatHTML(G.map(g => ({ t: g.at, w: g.win })));
   draw();
   if (!S.account) return;
@@ -1007,6 +1010,8 @@ async function renderProgress() {
   }
 }
 $("progOut").addEventListener("click", e => {
+  const hm = e.target.closest("[data-hm]");
+  if (hm) { heatMonth = Math.min(0, heatMonth + +hm.dataset.hm); const box = $("pheat"); if (box) box.innerHTML = heatMonthHTML(heatData, heatMonth); return; }
   const h = e.target.closest("[data-day]");
   if (h) {
     document.querySelectorAll("#progOut .hc.sel").forEach(x => x.classList.remove("sel")); h.classList.add("sel");

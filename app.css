@@ -622,3 +622,21 @@ button.back svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-widt
 .hfoot{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:12px}
 .hlegend{display:flex;align-items:center;gap:3px;font-size:11px}
 .hlegend .hc{width:10px;height:10px;cursor:default}
+
+/* активность по месяцам */
+.hmonth{display:flex;align-items:center;gap:2px}
+.hmonth b{font-size:14px;font-weight:600;min-width:84px;text-align:center;text-transform:capitalize}
+.hmonth .icon{min-height:30px;min-width:30px;font-size:20px}
+.hcal{display:grid;gap:4px;max-width:300px;width:100%;justify-self:center}
+.hwd,.hcells{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.hwd span{text-align:center;font-size:10px}
+.hcells .hc{display:grid;place-items:center;border-radius:7px}
+.hcells .hc span{font-size:10.5px;color:var(--mute);font-variant-numeric:tabular-nums}
+.hcells .hc.v3 span,.hcells .hc.v4 span{color:#fff}
+.hcells .hc.fut{background:transparent}
+.hcells .hc.fut span{opacity:.35}
+.hcells .hc.today{box-shadow:inset 0 0 0 1.5px var(--ink)}
+.hcal{max-width:252px}
+.hwd,.hcells{gap:3px}
+.hcells .hc{border-radius:6px}
+.hcells .hc span{font-size:10px}
