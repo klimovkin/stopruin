@@ -793,3 +793,13 @@ html.modal-open,html.modal-open body{overflow:hidden}
 .hm-l{grid-column:1/-1;font-size:12px;font-weight:800;color:var(--mute);padding-top:4px;border-bottom:1px solid var(--line)}
 @media (prefers-reduced-motion:reduce){.hm-sheet,.hm-back{transition:none}}
 .hm-grid button{white-space:normal;min-height:0;height:auto;overflow:visible}.hm-grid span{white-space:normal;overflow-wrap:anywhere;display:block}
+/* исправление для iPhone/Telegram: без aspect-ratio, фиксированные размеры, список строками */
+.hm-sheet{height:88vh;height:88dvh}
+.hm-grid{flex:1 1 auto;min-height:0;display:grid;grid-template-columns:1fr 1fr;gap:6px 10px;align-content:start;align-items:center;overflow-y:auto}
+.hm-grid button{display:flex!important;flex-direction:row!important;align-items:center;gap:8px;min-height:44px;height:auto;width:100%;padding:4px!important;border-radius:10px;text-align:left!important;font-size:13px!important;line-height:1.2;font-weight:600}
+.hm-grid button:active{background:var(--sunk)}
+.hm-grid img{flex:none;width:56px!important;height:32px!important;aspect-ratio:auto!important;object-fit:cover;border-radius:6px;background:var(--sunk)}
+.hm-grid span{flex:1;min-width:0;white-space:normal;overflow-wrap:anywhere}
+.hm-grid button.on{background:var(--sunk)}
+.hz-pool:not(.q) button img{width:100%;height:34px;aspect-ratio:auto;object-fit:cover}
+.hz-all{aspect-ratio:auto;height:34px}
