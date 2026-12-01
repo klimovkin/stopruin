@@ -11,6 +11,7 @@ const plural = (n, a, b, c) => { const m10 = n % 10, m100 = n % 100; return n + 
 
 /* ---------- хранилище на устройстве ---------- */
 const KEY = "carry-coach-app-v1";
+const BADGES_ON = false;   // «Достижения» во вкладке «Прогресс» пока скрыты
 let S = { account: null, mmr: null, pool: DEFAULT_POOL.slice(), done: {}, focus: [], games: [] };
 try { const o = JSON.parse(localStorage.getItem(KEY) || "null"); if (o && typeof o === "object") S = Object.assign(S, o); } catch (e) {}
 /* ---------- настройки интерфейса ---------- */
@@ -25,7 +26,7 @@ const SHOW = [
   ["s_summary", "Сводка", "Вкладка «Матчи»"], ["s_repeat", "Повторяющиеся ошибки", "Вкладка «Матчи»"],
   ["focus", "Фокус: главная повторяющаяся ошибка", "Главный экран"], ["tilt", "Предупреждение о тильте", "Главный экран"],
   ["p_profile", "Профиль и ранг", "Вкладка «Прогресс»"], ["p_form", "Форма и главные цифры", "Вкладка «Прогресс»"], ["p_streak", "Серия, сегодня и неделя", "Вкладка «Прогресс»"], ["p_trends", "Тренды", "Вкладка «Прогресс»"],
-  ["p_mistakes", "Частые ошибки", "Вкладка «Прогресс»"], ["p_roles", "Роли", "Вкладка «Прогресс»"], ["p_records", "Рекорды", "Вкладка «Прогресс»"], ["p_badges", "Достижения", "Вкладка «Прогресс»"], ["p_heroes", "Лучшие герои", "Вкладка «Прогресс»"], ["p_time", "Когда ты играешь лучше", "Вкладка «Прогресс»"], ["p_activity", "Активность (как в GitHub)", "Вкладка «Прогресс»"]
+  ["p_mistakes", "Частые ошибки", "Вкладка «Прогресс»"], ["p_roles", "Роли", "Вкладка «Прогресс»"], ["p_records", "Рекорды", "Вкладка «Прогресс»"], ["p_heroes", "Лучшие герои", "Вкладка «Прогресс»"], ["p_time", "Когда ты играешь лучше", "Вкладка «Прогресс»"], ["p_activity", "Активность (как в GitHub)", "Вкладка «Прогресс»"]
 ];
 const DEF_OFF = new Set(["l_prob", "l_type"]);
 const on = k => k in S.ui.show ? S.ui.show[k] !== false : !DEF_OFF.has(k);
@@ -948,7 +949,7 @@ async function renderProgress() {
     parts.records = sec("Рекорды", `<div class="recs">${rec("лучший KDA", kda, v => f1(v))}${rec("убийств", kills, f0)}${rec("доб. к 10:00", lh, f0)}${rec("GPM", gpm, f0)}${rec("нетворс", nw, v => (v / 1000).toFixed(1) + "k")}${rec("урон по героям", hd, v => (v / 1000).toFixed(1) + "k")}</div>`, kda ? `KDA ${f1(kda.v)}` : "");
   }
   /* достижения */
-  if (on("p_badges") && G.length >= 1) {
+  if (BADGES_ON && on("p_badges") && G.length >= 1) {
     const cnt = f => G.filter(f).length;
     let bestStreak = 0, cur = 0; G.forEach(g => { cur = g.win ? cur + 1 : 0; bestStreak = Math.max(bestStreak, cur); });
     const B = [
