@@ -1,0 +1,11 @@
+name = "stopruin-bot"
+main = "worker.js"
+compatibility_date = "2025-06-01"
+
+# проверка новых игр каждые 3 минуты + вечерняя сводка
+[triggers]
+crons = ["*/3 * * * *"]
+
+[[kv_namespaces]]
+binding = "KV"
+id = "6207cf4425fd440a9d092c16accd2a5b"

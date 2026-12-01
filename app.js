@@ -711,6 +711,7 @@ $("matchOut").addEventListener("click", e => {
 /* ---------- привязка аккаунта ---------- */
 function linkAccount(id, name) {
   S.account = String(id); S.nick = name || null; save();
+  if (S.notif && S.notif.on) notifPush(Object.assign({}, S.notif));
   toast(name ? `Привязал: ${name}` : "Аккаунт привязан");
   renderList(); sync(true);
 }
@@ -1250,6 +1251,64 @@ function rankAns() {
 /* ---------- профиль ---------- */
 const openSecs = new Set();
 const sec = (id, title, sum, body) => `<details class="block sect" data-sec="${id}"${openSecs.has(id) ? " open" : ""}><summary><span class="st">${esc(title)}</span><small class="ss">${esc(sum)}</small><span class="chev" aria-hidden="true"></span></summary><div class="secbody">${body}</div></details>`;
+/* ---------- уведомления от бота (только в Telegram) ---------- */
+const BOT_API = "https://stopruin-bot.stopruin.workers.dev";
+const NOTIF_DEF = { on: false, mode: "all", daily: true };
+let notifLoaded = false, notifBusy = false;
+function notifSec() {
+  const n = S.notif = Object.assign({}, NOTIF_DEF, S.notif || {});
+  const T = window.TGA;
+  let body, sum;
+  if (!T) {
+    sum = "Только в Telegram";
+    body = `<p class="hint">Бот пишет результат сразу после матча. Работает, когда приложение открыто через Telegram: <a href="https://t.me/stopruin_bot?startapp" target="_blank" rel="noopener">@stopruin_bot</a></p>`;
+  } else if (!S.account) {
+    sum = "Нужен аккаунт";
+    body = `<p class="hint">Сначала привяжи аккаунт Dota в «Профиле» — бот будет следить за его играми.</p>`;
+  } else {
+    sum = !n.on ? "Выключены" : [n.mode === "loss" ? "после поражений" : n.mode === "none" ? null : "после каждой игры", n.daily ? "итог дня" : null].filter(Boolean).join(" · ") || "Включены";
+    body = `<div class="toggles"><label class="tg"><span>Сообщения от бота</span><input type="checkbox" data-notif="on" ${n.on ? "checked" : ""} ${notifBusy ? "disabled" : ""}><i aria-hidden="true"></i></label></div>` +
+      (n.on ? `<div class="f"><span>Когда писать</span><div class="seg" role="group">${[["all", "После каждой игры"], ["loss", "После поражений"], ["none", "Не писать"]].map(([v, t]) => `<button type="button" data-nmode="${v}" aria-pressed="${n.mode === v}">${t}</button>`).join("")}</div></div>
+        <div class="toggles"><label class="tg"><span>Итог дня в 23:00</span><input type="checkbox" data-notif="daily" ${n.daily ? "checked" : ""}><i aria-hidden="true"></i></label></div>
+        <p class="hint">Сообщение приходит через 2–10 минут после матча — когда игра появится в OpenDota.</p>` : `<p class="hint">Победа или поражение, KDA и главный совет — прямо в чат, через несколько минут после игры.</p>`);
+  }
+  return sec("notif", "Уведомления", sum, body);
+}
+async function notifPush(prev) {
+  const T = window.TGA; if (!T) return;
+  notifBusy = true;
+  try {
+    const n = S.notif;
+    if (n.on && !(prev && prev.on)) {
+      const ok = await new Promise(res => { const t = setTimeout(() => res(true), 15000); try { T.requestWriteAccess && T.isVersionAtLeast("6.9") ? T.requestWriteAccess(g => { clearTimeout(t); res(g); }) : res(true); } catch (e) { res(true); } });
+      if (!ok) throw new Error("denied");
+    }
+    const r = await fetch(BOT_API + "/api/set", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ initData: T.initData, on: n.on, acc: S.account, mode: n.mode, daily: n.daily, tz: new Date().getTimezoneOffset() }) });
+    if (!r.ok) throw new Error("http");
+    toast(n.on ? (prev && prev.on ? "Сохранено" : "Уведомления включены") : "Уведомления выключены");
+  } catch (e) {
+    if (prev) S.notif = prev;
+    toast(e.message === "denied" ? "Без разрешения бот не сможет писать" : "Не получилось связаться с ботом");
+  }
+  notifBusy = false; save(); renderSettings();
+}
+async function notifLoad() {
+  const T = window.TGA; if (!T || notifLoaded || !S.account) return;
+  notifLoaded = true;
+  try {
+    const r = await (await fetch(BOT_API + "/api/get", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ initData: T.initData }) })).json();
+    if (r && typeof r.on === "boolean") { S.notif = Object.assign({}, NOTIF_DEF, S.notif, r.on ? { on: true, mode: r.mode, daily: r.daily } : { on: false }); save(); if (!$("tab-me").hidden) renderSettings(); }
+  } catch (e) {}
+}
+$("settings").addEventListener("change", e => {
+  const c = e.target.closest("[data-notif]"); if (!c) return;
+  const prev = Object.assign({}, S.notif); S.notif[c.dataset.notif] = c.checked; save(); renderSettings(); notifPush(prev);
+});
+$("settings").addEventListener("click", e => {
+  const b = e.target.closest("[data-nmode]"); if (!b || S.notif.mode === b.dataset.nmode) return;
+  const prev = Object.assign({}, S.notif); S.notif.mode = b.dataset.nmode; save(); renderSettings(); notifPush(prev);
+});
+
 function renderSettings() {
   document.querySelectorAll("#settings details.sect").forEach(d => d.open ? openSecs.add(d.dataset.sec) : openSecs.delete(d.dataset.sec));
   const u = S.ui;
@@ -1260,7 +1319,7 @@ function renderSettings() {
   const lookSum = [u.style === "glass" ? "Liquid Glass" : null, THEMES[u.theme], accName(u.acc), u.font !== "normal" ? ({ small: "мелкий текст", large: "крупный текст" })[u.font] : null].filter(Boolean).join(" · ");
   const kSum = kCustom ? u.kpis.map(k => KPIS[k]).join(", ") : "Авто по позиции";
   const gid = { "Разбор матча": "rep", "Списки игр": "lists", "Вкладка «Матчи»": "games", "Главный экран": "home", "Вкладка «Прогресс»": "prog" };
-  $("settings").innerHTML =
+  $("settings").innerHTML = notifSec() +
     sec("look", "Внешний вид", lookSum, `
       <div class="f"><span>Стиль</span>${seg("style", { flat: "Обычный", glass: "Liquid Glass" })}</div>
       <div class="f"><span>Тема</span>${seg("theme", THEMES)}</div>
@@ -1312,10 +1371,10 @@ $("settings").addEventListener("change", e => {
   if (sm) { const all = d.querySelectorAll("[data-show]"), n = [...all].filter(x => x.checked).length; sm.textContent = n === all.length ? "Всё показывается" : `Показано ${n} из ${all.length}`; }
 });
 function renderMe() {
-  renderSettings();
+  renderSettings(); notifLoad();
   $("accSum").textContent = S.account ? (S.nick || "ID " + S.account) : "Не привязан"; $("acc").value = ""; $("meFind").innerHTML = ""; $("logoutBtn").hidden = !S.account; $("accName").innerHTML = S.account ? `Вошёл как <b>${esc(S.nick || "ID " + S.account)}</b>` : "Аккаунт не привязан"; $("mmr").value = S.mmr || ""; $("meMsg").textContent = ""; }
 function setMeAccount(id, name) {
-  if (String(id) !== S.account) { S.account = String(id); S.nick = name || null; lastSync = 0; save(); renderList(); sync(true); }
+  if (String(id) !== S.account) { S.account = String(id); S.nick = name || null; lastSync = 0; save(); renderList(); sync(true); if (S.notif && S.notif.on) notifPush(Object.assign({}, S.notif)); }
   else if (name) { S.nick = name; save(); }
   renderMe(); toast(`Вошёл: ${name || "ID " + id}`);
 }
@@ -1327,7 +1386,7 @@ $("meForm").addEventListener("submit", e => {
   if (nm !== S.mmr) { S.mmr = nm; save(); if (!raw) toast("Сохранено"); }
 });
 $("meFind").addEventListener("click", e => { const b = e.target.closest("[data-acc]"); if (b) setMeAccount(b.dataset.acc, b.dataset.name); });
-$("logoutBtn").onclick = () => { if (!confirm("Отвязать аккаунт? Разобранные игры останутся на устройстве.")) return; S.account = null; S.nick = null; save(); renderMe(); renderList(); toast("Аккаунт отвязан"); };
+$("logoutBtn").onclick = () => { if (!confirm("Отвязать аккаунт? Разобранные игры останутся на устройстве.")) return; const wasOn = S.notif && S.notif.on; S.account = null; S.nick = null; if (wasOn) { const prev = Object.assign({}, S.notif); S.notif.on = false; notifPush(prev); } save(); renderMe(); renderList(); toast("Аккаунт отвязан"); };
 $("exportBtn").onclick = async () => {
   const code = btoa(unescape(encodeURIComponent(JSON.stringify(S))));
   const ta = $("ioText"); ta.hidden = false; ta.value = code;
@@ -1350,6 +1409,12 @@ history.replaceState({ v: "list" }, "");
 show("games");
 loadHeroes().then(() => { if (!$("tab-games").hidden) renderList(); });
 if (startId) { $("link").value = startId; $("linkBox").open = true; openMatch(parseMatchId(startId)); }
+const sp = new URLSearchParams(location.search);
+if (/^\d+$/.test(sp.get("m") || "")) openStored(sp.get("m"));
+else if (sp.get("tab") === "prog") show("prog");
+
+/* для tg.js */
+window.SR = { get S() { return S; }, save, goBack, show, renderMe, renderList, renderSettings };
 
 if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
   navigator.serviceWorker.register("sw.js").catch(() => {});

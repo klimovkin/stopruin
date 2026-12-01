@@ -7,9 +7,12 @@
   sc.src = "https://telegram.org/js/telegram-web-app.js?59";
   sc.onload = init; document.head.appendChild(sc);
 })();
+
 function init() {
   const tg = window.Telegram && window.Telegram.WebApp;
-  if (!tg || !tg.initData) return;
+  const SR = window.SR;
+  if (!tg || !tg.initData || !SR) return;
+  window.TGA = tg;
   document.documentElement.dataset.tg = "1";
   tg.ready(); tg.expand();
   try { tg.disableVerticalSwipes && tg.disableVerticalSwipes(); } catch (e) {}
@@ -27,22 +30,27 @@ function init() {
   const back = document.getElementById("backBtn");
   const syncBack = () => back.hidden ? tg.BackButton.hide() : tg.BackButton.show();
   new MutationObserver(syncBack).observe(back, { attributes: true, attributeFilter: ["hidden"] });
-  tg.BackButton.onClick(() => goBack());
+  tg.BackButton.onClick(() => SR.goBack());
   syncBack();
+
+  /* раздел «Уведомления» в настройках знает, что мы в Telegram */
+  if (!document.getElementById("tab-me").hidden) SR.renderMe();
 
   /* облако Telegram: аккаунт, MMR и настройки видны на всех устройствах */
   const cs = tg.CloudStorage; if (!cs || !tg.isVersionAtLeast || !tg.isVersionAtLeast("6.9")) return;
-  const pick = () => JSON.stringify({ account: S.account, nick: S.nick || null, mmr: S.mmr, ui: S.ui });
+  const pick = () => { const S = SR.S; return JSON.stringify({ account: S.account, nick: S.nick || null, mmr: S.mmr, ui: S.ui }); };
   let last = null, t = 0;
-  window.onSave = () => { clearTimeout(t); t = setTimeout(() => { const v = pick(); if (v !== last && v.length < 4000) { last = v; cs.setItem("prefs", v, () => {}); } }, 800); };
+  const push = () => { clearTimeout(t); t = setTimeout(() => { const v = pick(); if (v !== last && v.length < 4000) { last = v; cs.setItem("prefs", v, () => {}); } }, 800); };
   cs.getItem("prefs", (err, v) => {
-    if (err || !v) { window.onSave(); return; }
+    window.onSave = push;
+    if (err || !v) { push(); return; }
     last = v;
     let o; try { o = JSON.parse(v); } catch (e) { return; }
+    const S = SR.S;
     if (!S.account && o.account) {
       S.account = o.account; S.nick = o.nick; if (o.mmr != null) S.mmr = o.mmr;
       if (o.ui) S.ui = Object.assign(S.ui || {}, o.ui);
-      save(); location.reload();
+      SR.save(); location.reload();
     }
   });
 }
