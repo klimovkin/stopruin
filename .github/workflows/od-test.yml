@@ -1,9 +1,0 @@
-name: od-test
-on: workflow_dispatch
-jobs:
-  t:
-    runs-on: ubuntu-latest
-    steps:
-      - run: |
-          for i in 1 2 3; do curl -s -o /dev/null -w "%{http_code}\n" https://api.opendota.com/api/players/1287775625/recentMatches; done
-          curl -s https://api.opendota.com/api/players/1287775625/recentMatches | head -c 200
