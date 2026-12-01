@@ -9,6 +9,7 @@ const SUMMARY_HOUR = 23;          // вечерняя сводка по мест
 
 export default {
   async fetch(req, env) {
+    KEY = env.OD_KEY || "";
     const origin = req.headers.get("Origin") || "";
     const cors = {
       "Access-Control-Allow-Origin": ORIGINS.includes(origin) ? origin : ORIGINS[0],
@@ -58,6 +59,7 @@ export default {
   },
 
   async scheduled(event, env, ctx) {
+    KEY = env.OD_KEY || "";
     ctx.waitUntil(tick(env, event.scheduledTime));
   },
 };
@@ -81,8 +83,10 @@ async function checkInitData(initData, token) {
 }
 
 /* ---------- OpenDota и Telegram ---------- */
+let KEY = "";   // ключ OpenDota (секрет OD_KEY): без него общий лимит по IP Cloudflare обычно исчерпан
 async function od(path) {
-  try { const r = await fetch(OD + path, { headers: { "User-Agent": "stopruin-bot" } }); return r.ok ? await r.json() : null; } catch (e) { return null; }
+  const u = OD + path + (KEY ? (path.includes("?") ? "&" : "?") + "api_key=" + encodeURIComponent(KEY) : "");
+  try { const r = await fetch(u, { headers: { "User-Agent": "stopruin-bot" } }); return r.ok ? await r.json() : null; } catch (e) { return null; }
 }
 async function tg(env, method, payload) {
   const r = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/${method}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
