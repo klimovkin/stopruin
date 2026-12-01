@@ -1591,14 +1591,28 @@ async function heroPositions(hero) {
     lanes = {}; (Array.isArray(rows) ? rows : []).forEach(r => { lanes[r.lane_role] = (lanes[r.lane_role] || 0) + (+r.games || 0); });
     IC[key] = { ts: Date.now(), d: lanes }; icSave();
   }
+  return posFromLanes(hero, lanes, 8);
+}
+function posFromLanes(hero, lanes, minPct) {
   const r = HEROES[hero]?.r || [], iC = r.indexOf("Carry"), iS = r.indexOf("Support");
   /* герои, которых обычно играют саппортами, хотя в ролях OpenDota они числятся корами */
   const SUP_KEYS = ["mirana", "earth_spirit", "tusk", "spirit_breaker", "nyx_assassin", "bounty_hunter", "hoodwink", "snapfire", "marci", "dark_willow", "rubick", "earthshaker", "phoenix", "techies", "skywrath_mage", "shadow_demon", "pugna"];
   const sup = SUP_KEYS.includes(HEROES[hero]?.k) || (iS >= 0 && (iC < 0 || iS < iC));   // по главной роли: саппорт или кор
   const map = { 1: sup ? 5 : 1, 2: 2, 3: sup ? 4 : 3 };
-  const tot = [1, 2, 3].reduce((x, l) => x + (lanes[l] || 0), 0);
+  const tot = [1, 2, 3].reduce((x, l) => x + ((lanes || {})[l] || 0), 0);
   if (!tot) return [];
-  return [1, 2, 3].map(l => ({ pos: map[l], pct: Math.round((lanes[l] || 0) / tot * 100) })).filter(x => x.pct >= 8).sort((a, b) => b.pct - a.pct);
+  return [1, 2, 3].map(l => ({ pos: map[l], pct: Math.round((lanes[l] || 0) / tot * 100) })).filter(x => x.pct >= minPct).sort((a, b) => b.pct - a.pct);
+}
+/* линии сразу всех героев — 3 запроса, кэш на неделю */
+async function allLanes() {
+  const c = IC.lrall; if (c && Date.now() - c.ts < 7 * 864e5) return c.d;
+  const d = {};
+  for (const l of [1, 2, 3]) {
+    const rows = await getJSON(`${API}/scenarios/laneRoles?lane_role=${l}`);
+    (Array.isArray(rows) ? rows : []).forEach(r => { const h = d[r.hero_id] || (d[r.hero_id] = {}); h[l] = (h[l] || 0) + (+r.games || 0); });
+  }
+  IC.lrall = { ts: Date.now(), d }; icSave();
+  return d;
 }
 async function fillHeroBuild(hero, st) {
   const req = ++heroReq, box = () => req === heroReq ? $("heroBuild") : null;
@@ -1647,21 +1661,35 @@ $("heroesOut").addEventListener("click", e => {
 $("heroesOut").addEventListener("input", e => { if (e.target.id !== "heroQ") return; heroQuery = e.target.value; const p = $("heroPool"); p.innerHTML = heroPoolHTML(); p.classList.toggle("q", !!heroQuery.trim()); });
 
 
-/* окно «Все герои»: по алфавиту, фильтр по основному атрибуту */
-const ATTRS = { all: "Все", str: "Сила", agi: "Ловкость", int: "Интеллект", uni: "Универсал" };
-let heroAttr = "all";
+/* окно «Все герои»: по алфавиту, фильтр по атрибуту и позиции */
+const ATTRS = { str: "Сила", agi: "Ловкость", int: "Интеллект", uni: "Универсал" };
+const ATTR_IMG = { str: "strength", agi: "agility", int: "intelligence", uni: "universal" };
+const attrIcon = a => `<img class="attr-ic" src="https://cdn.cloudflare.steamstatic.com/apps/dota2/images/dota_react/icons/hero_${ATTR_IMG[a]}.png" alt="">`;
+const POS_NAMES = { 1: "Керри", 2: "Мид", 3: "Оффлейн", 4: "Саппорт 4", 5: "Саппорт 5" };
+/* значок позиции: мини-карта, подсвечена линия; у саппортов линия пунктиром и вард */
+function posIcon(n) {
+  const top = "M4.5 17V6.5Q4.5 4.5 6.5 4.5H17", bot = "M7 19.5H17.5Q19.5 19.5 19.5 17.5V7", mid = "M7.5 16.5L16.5 7.5";
+  const hl = { 1: bot, 2: mid, 3: top, 4: top, 5: bot }[n], sup = n >= 4;
+  return `<svg class="pos-ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="1.5" y="1.5" width="21" height="21" rx="5" class="pi-bg"/>
+    <path d="${top}" class="pi-l"/><path d="${mid}" class="pi-l"/><path d="${bot}" class="pi-l"/>
+    <path d="${hl}" class="pi-h${sup ? " sup" : ""}"/>${sup ? `<circle cx="${n === 4 ? 9.5 : 14.5}" cy="${n === 4 ? 9.5 : 14.5}" r="2" class="pi-w"/>` : ""}</svg>`;
+}
+let heroAttr = "", heroPosF = 0, heroFOpen = false, LANES = null;
 function openAllHeroes() {
   let m = $("heroModal");
   if (!m) {
     m = document.createElement("div"); m.id = "heroModal"; m.className = "hmodal";
     m.innerHTML = `<div class="hm-back" data-close></div><div class="hm-sheet" role="dialog" aria-modal="true" aria-label="Все герои">
-      <div class="hm-head"><b>Все герои</b><button type="button" class="icon" data-close aria-label="Закрыть">✕</button></div>
-      <div class="seg hm-attr" role="group" aria-label="Атрибут"></div>
+      <div class="hm-top"><div class="hm-head"><b>Все герои</b><button type="button" class="icon" data-close aria-label="Закрыть">✕</button></div>
+      <div class="hm-bar"></div></div><div class="hm-fpanel" hidden></div>
       <div class="hm-grid"></div></div>`;
     document.body.appendChild(m);
     m.addEventListener("click", e => {
       if (e.target.closest("[data-close]")) { closeAllHeroes(); return; }
-      const a = e.target.closest("[data-attr]"); if (a) { heroAttr = a.dataset.attr; fillAllHeroes(); return; }
+      if (e.target.closest("[data-ftoggle]")) { heroFOpen = !heroFOpen; fillAllHeroes(); return; }
+      if (e.target.closest("[data-freset]")) { heroAttr = ""; heroPosF = 0; fillAllHeroes(); return; }
+      const a = e.target.closest("[data-fa]"); if (a) { heroAttr = heroAttr === a.dataset.fa ? "" : a.dataset.fa; fillAllHeroes(); return; }
+      const p = e.target.closest("[data-fp]"); if (p) { heroPosF = heroPosF === +p.dataset.fp ? 0 : +p.dataset.fp; fillAllHeroes(); return; }
       const h = e.target.closest("[data-pick]"); if (h) { heroSel = +h.dataset.pick; S.ui.hero = heroSel; heroQuery = ""; save(); closeAllHeroes(); renderHeroes(); window.scrollTo(0, 0); }
     });
   }
@@ -1674,13 +1702,26 @@ function closeAllHeroes() {
   m.classList.remove("open"); document.documentElement.classList.remove("modal-open");
   setTimeout(() => { if (!m.classList.contains("open")) m.hidden = true; }, 250);
 }
-function fillAllHeroes() {
-  const m = $("heroModal");
-  m.querySelector(".hm-attr").innerHTML = Object.entries(ATTRS).map(([k, n]) => `<button type="button" data-attr="${k}" aria-pressed="${heroAttr === k}">${n}</button>`).join("");
+async function fillAllHeroes() {
+  const m = $("heroModal"), n = (heroAttr ? 1 : 0) + (heroPosF ? 1 : 0);
+  m.querySelector(".hm-bar").innerHTML = `<button type="button" class="hm-fbtn${heroFOpen ? " open" : ""}${n ? " set" : ""}" data-ftoggle aria-expanded="${heroFOpen}"><svg viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4"/></svg>Фильтр${n ? `<em>${n}</em>` : ""}</button>
+    ${heroAttr ? `<button type="button" class="hm-chip" data-fa="${heroAttr}">${attrIcon(heroAttr)}${ATTRS[heroAttr]} ✕</button>` : ""}
+    ${heroPosF ? `<button type="button" class="hm-chip" data-fp="${heroPosF}">${posIcon(heroPosF)}${POS_NAMES[heroPosF]} ✕</button>` : ""}`;
+  const fp = m.querySelector(".hm-fpanel"); fp.hidden = !heroFOpen;
+  fp.innerHTML = `<div class="hm-fg"><small>Атрибут</small><div class="hm-opts a4">${Object.entries(ATTRS).map(([k, t]) => `<button type="button" data-fa="${k}" aria-pressed="${heroAttr === k}">${attrIcon(k)}<span>${t}</span></button>`).join("")}</div></div>
+    <div class="hm-fg"><small>Позиция</small><div class="hm-opts p5">${[1, 2, 3, 4, 5].map(k => `<button type="button" data-fp="${k}" aria-pressed="${heroPosF === k}">${posIcon(k)}<span>${k}</span></button>`).join("")}</div></div>
+    ${n ? `<button type="button" class="hm-reset" data-freset>Сбросить фильтр</button>` : ""}`;
+  const grid = m.querySelector(".hm-grid");
+  if (heroPosF && !LANES) {
+    grid.innerHTML = `<div class="loading" style="grid-column:1/-1">Загружаю позиции героев…</div>`;
+    try { LANES = await allLanes(); } catch (e) { grid.innerHTML = `<div class="notice" style="grid-column:1/-1">Не получилось загрузить позиции. Попробуй ещё раз.</div>`; return; }
+  }
   const list = Object.entries(HEROES).map(([id, h]) => ({ id: +id, n: h.n, a: h.a === "all" ? "uni" : h.a }))
-    .filter(h => heroAttr === "all" || h.a === heroAttr).sort((x, y) => x.n.localeCompare(y.n));
-  m.querySelector(".hm-grid").innerHTML = list.map(h => `<button type="button" data-pick="${h.id}" class="${h.id == heroSel ? "on" : ""}">${heroImg(h.id).replace(' loading="lazy"', "")}<span>${esc(h.n)}</span></button>`).join("");
-  m.querySelector(".hm-grid").scrollTop = 0;
+    .filter(h => !heroAttr || h.a === heroAttr)
+    .filter(h => !heroPosF || posFromLanes(h.id, LANES?.[h.id], 15).some(x => x.pos === heroPosF))
+    .sort((x, y) => x.n.localeCompare(y.n));
+  grid.innerHTML = list.map(h => `<button type="button" data-pick="${h.id}" class="${h.id == heroSel ? "on" : ""}">${heroImg(h.id).replace(' loading="lazy"', "")}<span>${esc(h.n)}</span></button>`).join("") || `<p class="hint" style="grid-column:1/-1">Таких героев нет.</p>`;
+  m.querySelector(".hm-sheet").scrollTop = 0;
 }
 document.addEventListener("keydown", e => { if (e.key === "Escape" && $("heroModal") && !$("heroModal").hidden) closeAllHeroes(); });
 /* ---------- старт ---------- */
