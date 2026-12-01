@@ -4,7 +4,8 @@
    - GitHub Actions каждые 5 минут берёт список подписчиков (/int/subs), проверяет игры в OpenDota
      и присылает новые матчи сюда (/int/report). OpenDota с адресов Cloudflare не пускает — общий лимит;
    - этот сервер пишет в Telegram и раз в час проверяет, кому пора прислать итог дня.
-   Секреты (в коде их нет): BOT_TOKEN — токен бота, POLL_KEY — общий пароль с GitHub Actions. */
+   Секреты (в коде их нет): BOT_TOKEN — токен бота, POLL_KEY — общий пароль с GitHub Actions,
+   GH_TOKEN — токен GitHub только на запуск Actions в этом репозитории. */
 
 const APP = "https://klimovkin.github.io/stopruin/";
 const ORIGINS = ["https://klimovkin.github.io", "http://127.0.0.1:5174", "http://localhost:5174"];
@@ -82,7 +83,8 @@ export default {
   },
 
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(summaries(env, event.scheduledTime));
+    ctx.waitUntil(kickGithub(env));                                   // каждые 5 минут — запустить проверку игр
+    if (new Date(event.scheduledTime).getUTCMinutes() < 5) ctx.waitUntil(summaries(env, event.scheduledTime));   // раз в час — итог дня
   },
 };
 
@@ -158,6 +160,16 @@ async function report(env, id, acc, matches) {
   }
   await env.KV.put(name, JSON.stringify(r));
   return { ok: true, sent };
+}
+
+/* ---------- запуск проверки в GitHub Actions (у GitHub собственное расписание ненадёжное) ---------- */
+async function kickGithub(env) {
+  if (!env.GH_TOKEN) return;
+  await fetch("https://api.github.com/repos/klimovkin/stopruin/actions/workflows/poll.yml/dispatches", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${env.GH_TOKEN}`, Accept: "application/vnd.github+json", "User-Agent": "stopruin-bot", "Content-Type": "application/json" },
+    body: JSON.stringify({ ref: "main" }),
+  }).catch(() => {});
 }
 
 /* ---------- итог дня (раз в час) ---------- */

@@ -2,9 +2,9 @@ name = "stopruin-bot"
 main = "worker.js"
 compatibility_date = "2025-06-01"
 
-# раз в час: итог дня (игры проверяет GitHub Actions, см. .github/workflows/poll.yml)
+# каждые 5 минут: запустить проверку игр в GitHub Actions; раз в час — итог дня
 [triggers]
-crons = ["5 * * * *"]
+crons = ["*/5 * * * *"]
 
 [[kv_namespaces]]
 binding = "KV"
