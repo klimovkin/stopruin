@@ -445,7 +445,7 @@ async function openMatch(id, forceSlot) {
     if (!p) { renderPicker(m); return; }
     if (forceSlot != null && p.account_id && !S.account) { S.account = String(p.account_id); save(); toast("Запомнил твой профиль"); }
     const r = analyze(m, p);
-    storeGame(r);
+    storeGame(r, p.account_id || S.account);
     viewing = r.match_id;
     history.replaceState({ v: "match", id: viewing }, "");
     renderMatchView();
@@ -463,8 +463,8 @@ function renderPicker(m) {
   $("matchOut").querySelector(".heroPick").addEventListener("click", e => { const b = e.target.closest("[data-slot]"); if (b) openMatch(m.match_id, +b.dataset.slot); });
 }
 
-function storeGame(r) {
-  const g = { v: r.v, match_id: r.match_id, at: r.at, lobby: r.lobby, mode: r.mode, pos: r.pos, posManual: r.posManual, obs: r.obs, hero: r.hero, win: r.win, dur: r.dur, k: r.k, d: r.d, a: r.a, lh10: r.lh10, gpm: r.gpm, probs: r.probIds, parsed: r.parsed, rep: r };
+function storeGame(r, acc) {
+  const g = { acc: acc != null ? String(acc) : (S.account || null), v: r.v, match_id: r.match_id, at: r.at, lobby: r.lobby, mode: r.mode, pos: r.pos, posManual: r.posManual, obs: r.obs, hero: r.hero, win: r.win, dur: r.dur, k: r.k, d: r.d, a: r.a, lh10: r.lh10, gpm: r.gpm, probs: r.probIds, parsed: r.parsed, rep: r };
   S.games = S.games.filter(x => x.match_id !== g.match_id);
   S.games.push(g); S.games.sort((a, b) => a.at - b.at);
   if (S.games.length > 300) S.games = S.games.slice(-300);
@@ -711,8 +711,18 @@ $("matchOut").addEventListener("click", e => {
   reanalyze(viewing, +b.dataset.setpos).then(() => toast(`Пересчитал разбор для позиции ${b.dataset.setpos}`));
 });
 
-/* ---------- привязка аккаунта ---------- */
+/* ---------- привязка аккаунта: у каждого аккаунта свой список игр ---------- */
+function switchGames(newId) {
+  const old = S.account; newId = newId ? String(newId) : null;
+  if (old === newId) return;
+  S.gamesBy = S.gamesBy || {};
+  if (old) S.gamesBy[old] = S.games.slice(-200);
+  S.games = newId ? (S.gamesBy[newId] || []) : [];
+  if (newId) delete S.gamesBy[newId];
+  S.focus = []; S.done = {}; lastSync = 0;
+}
 function linkAccount(id, name) {
+  switchGames(id);
   S.account = String(id); S.nick = name || null; save();
   if (S.notif && S.notif.on) notifPush(Object.assign({}, S.notif));
   toast(name ? `Привязал: ${name}` : "Аккаунт привязан");
@@ -791,13 +801,28 @@ function openStored(id) {
 }
 $("syncBtn").addEventListener("click", () => sync(true));
 
+async function untangle() {
+  if (!S.account || !S.games.some(g => !g.acc)) return;
+  try {
+    const mine = new Set((await getJSON(`${API}/players/${S.account}/matches?limit=1000&project=start_time`)).map(x => x.match_id));
+    if (!mine.size) return;
+    const other = [];
+    S.games = S.games.filter(g => { if (g.acc) return true; if (mine.has(g.match_id)) { g.acc = S.account; return true; } other.push(g); return false; });
+    if (other.length) { S.gamesBy = S.gamesBy || {}; S.gamesBy._other = (S.gamesBy._other || []).concat(other).slice(-120); }
+    save();
+    if (other.length) toast(`Убрал из списка чужие игры: ${other.length}`);
+  } catch (e) {}
+}
 async function sync(force) {
   if (!S.account || syncing) return;
+  await untangle();
   if (!force && Date.now() - lastSync < 90000) return;
   syncing = true; $("syncBtn").disabled = true; setSync("Проверяю новые игры…");
+  const acc = S.account;   // если аккаунт сменят во время разбора — останавливаемся
   try {
     await loadHeroes(); await loadItems();
-    const list = await getJSON(`${API}/players/${S.account}/recentMatches`);
+    const list = await getJSON(`${API}/players/${acc}/recentMatches`);
+    if (S.account !== acc) return;
     if (!list.length) { setSync("Игр не видно. Включи в Dota «Публичные данные матчей» и сыграй матч."); return; }
     const now = Date.now() / 1000;
     let patched = false;
@@ -809,11 +834,12 @@ async function sync(force) {
       n++; setSync(`Разбираю игры: ${n} из ${todo.length}…`);
       try {
         const m = await getJSON(API + "/matches/" + x.match_id);
-        const p = m.players?.find(pp => String(pp.account_id) === String(S.account)) || m.players?.find(pp => pp.player_slot === x.player_slot);
+        if (S.account !== acc) break;
+        const p = m.players?.find(pp => String(pp.account_id) === String(acc)) || m.players?.find(pp => pp.player_slot === x.player_slot);
         if (p) {
           const old = S.games.find(g => g.match_id === x.match_id && g.rep);
           const had = !!old;
-          const r = analyze(m, p, old?.posManual ? old.pos : null); storeGame(r); if (!had) fresh++;
+          const r = analyze(m, p, old?.posManual ? old.pos : null); storeGame(r, acc); if (!had) fresh++;
           if (n === 1) refreshList();
           S.requested = S.requested || [];
           if (!r.parsed && now - x.start_time < 2 * 86400 && !S.requested.includes(x.match_id)) { S.requested = S.requested.concat(x.match_id).slice(-60); save(); fetch(API + "/request/" + x.match_id, { method: "POST" }).catch(() => {}); }
@@ -829,7 +855,7 @@ async function sync(force) {
     if (todo.length === 10 && list.length > 10) setTimeout(() => sync(true), 20000);
   } catch (err) {
     setSync(err.code === "rate" ? "OpenDota просит подождать минуту." : err.code === "notfound" ? "Профиль не найден. Проверь привязку в «Профиле»." : "Не получилось проверить игры. Проверь интернет.");
-  } finally { syncing = false; $("syncBtn").disabled = false; }
+  } finally { syncing = false; $("syncBtn").disabled = false; if (S.account && S.account !== acc) setTimeout(() => sync(true), 0); }
 }
 const refreshList = () => { if (!$("tab-games").hidden) renderList(); };
 document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("tab-games").hidden) sync(); });
@@ -1377,7 +1403,7 @@ function renderMe() {
   renderSettings(); notifLoad();
   $("accSum").textContent = S.account ? (S.nick || "ID " + S.account) : "Не привязан"; $("acc").value = ""; $("meFind").innerHTML = ""; $("logoutBtn").hidden = !S.account; $("accName").innerHTML = S.account ? `Вошёл как <b>${esc(S.nick || "ID " + S.account)}</b>` : "Аккаунт не привязан"; $("mmr").value = S.mmr || ""; $("meMsg").textContent = ""; }
 function setMeAccount(id, name) {
-  if (String(id) !== S.account) { S.account = String(id); S.nick = name || null; lastSync = 0; save(); renderList(); sync(true); if (S.notif && S.notif.on) notifPush(Object.assign({}, S.notif)); }
+  if (String(id) !== S.account) { switchGames(id); S.account = String(id); S.nick = name || null; lastSync = 0; save(); renderList(); sync(true); if (S.notif && S.notif.on) notifPush(Object.assign({}, S.notif)); }
   else if (name) { S.nick = name; save(); }
   renderMe(); toast(`Вошёл: ${name || "ID " + id}`);
 }
@@ -1389,7 +1415,7 @@ $("meForm").addEventListener("submit", e => {
   if (nm !== S.mmr) { S.mmr = nm; save(); if (!raw) toast("Сохранено"); }
 });
 $("meFind").addEventListener("click", e => { const b = e.target.closest("[data-acc]"); if (b) setMeAccount(b.dataset.acc, b.dataset.name); });
-$("logoutBtn").onclick = () => { if (!confirm("Отвязать аккаунт? Разобранные игры останутся на устройстве.")) return; const wasOn = S.notif && S.notif.on; S.account = null; S.nick = null; if (wasOn) { const prev = Object.assign({}, S.notif); S.notif.on = false; notifPush(prev); } save(); renderMe(); renderList(); toast("Аккаунт отвязан"); };
+$("logoutBtn").onclick = () => { if (!confirm("Отвязать аккаунт? Разобранные игры останутся на устройстве.")) return; const wasOn = S.notif && S.notif.on; switchGames(null); S.account = null; S.nick = null; if (wasOn) { const prev = Object.assign({}, S.notif); S.notif.on = false; notifPush(prev); } save(); renderMe(); renderList(); toast("Аккаунт отвязан"); };
 $("exportBtn").onclick = async () => {
   const code = btoa(unescape(encodeURIComponent(JSON.stringify(S))));
   const ta = $("ioText"); ta.hidden = false; ta.value = code;
