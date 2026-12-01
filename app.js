@@ -1720,7 +1720,7 @@ async function fillAllHeroes() {
     .filter(h => !heroAttr || h.a === heroAttr)
     .filter(h => !heroPosF || posFromLanes(h.id, LANES?.[h.id], 15).some(x => x.pos === heroPosF))
     .sort((x, y) => x.n.localeCompare(y.n));
-  grid.innerHTML = list.map(h => `<button type="button" data-pick="${h.id}" class="${h.id == heroSel ? "on" : ""}">${heroImg(h.id).replace(' loading="lazy"', "")}<span>${esc(h.n)}</span></button>`).join("") || `<p class="hint" style="grid-column:1/-1">Таких героев нет.</p>`;
+  grid.innerHTML = list.map(h => `<button type="button" data-pick="${h.id}" class="hm-tile${h.id == heroSel ? " on" : ""}"><img src="${HEROES[h.id] ? IMG(HEROES[h.id].k) : ""}" width="256" height="144" alt=""><span>${esc(h.n)}</span></button>`).join("") || `<p class="hint" style="grid-column:1/-1">Таких героев нет.</p>`;
   m.querySelector(".hm-sheet").scrollTop = 0;
 }
 document.addEventListener("keydown", e => { if (e.key === "Escape" && $("heroModal") && !$("heroModal").hidden) closeAllHeroes(); });
