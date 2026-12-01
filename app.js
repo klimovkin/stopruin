@@ -90,16 +90,17 @@ let ITEMS = null;
 try { ITEMS = JSON.parse(localStorage.getItem("cc-items") || "null"); } catch (e) {}
 const NOT_CORE = new Set(["oblivion_staff", "pers", "soul_booster", "ultimate_scepter_2", "kaya", "sange", "yasha"]);
 async function loadItems() {
-  if (ITEMS && ITEMS._v === 2 && Date.now() - (ITEMS._ts || 0) < 14 * 864e5) return;
+  if (ITEMS && ITEMS._v === 3 && Date.now() - (ITEMS._ts || 0) < 14 * 864e5) return;
   try {
     const raw = await getJSON(API + "/constants/items");
-    const out = { _v: 2, _ts: Date.now(), byId: {} };
+    const out = { _v: 3, _ts: Date.now(), byId: {} };
     for (const [k, it] of Object.entries(raw)) {
       if (!it || typeof it !== "object") continue;
       const c = +it.cost || 0;
       const core = !NOT_CORE.has(k) && ((Array.isArray(it.components) && it.components.length > 0 && c >= 1200) || k === "blink" || k === "aghanims_shard");
       const img = typeof it.img === "string" && it.img.startsWith("/") ? it.img.split("?")[0] : null;
       out[k] = { n: String(it.dname || k), c, core, i: img };
+      if (Array.isArray(it.components) && it.components.length) out[k].cp = it.components.filter(x => typeof x === "string");
       if (it.id != null) out.byId[it.id] = k;
     }
     ITEMS = out;
@@ -172,7 +173,7 @@ function parseAccount(s) {
 }
 
 /* ---------- вкладки ---------- */
-const TITLES = { match: "Разбор", games: "Матчи", prog: "Прогресс", me: "Настройки" };
+const TITLES = { match: "Разбор", games: "Матчи", heroes: "Герои", prog: "Прогресс", me: "Настройки" };
 let listScroll = 0;
 function show(tab, opt = {}) {
   const cur = document.querySelector(".view:not([hidden])")?.id;
@@ -186,6 +187,7 @@ function show(tab, opt = {}) {
   if (tab === "games") { renderList(); sync(); }
   if (tab === "me") renderMe();
   if (tab === "prog") renderProgress();
+  if (tab === "heroes") renderHeroes();
   if (tab === "match") {
     if (!opt.loading) renderMatchView();
     if (!opt.fromPop) { if (history.state?.v === "match") history.replaceState({ v: "match", id: viewing }, ""); else history.pushState({ v: "match", id: viewing }, ""); }
@@ -1403,6 +1405,178 @@ $("importApply").onclick = () => {
     save(); $("importApply").hidden = true; $("ioText").hidden = true; renderMe(); toast("Данные загружены");
   } catch (e) { toast("Код не подошёл. Скопируй его заново"); }
 };
+
+
+/* ================= ГЕРОИ: популярная сборка с таймингами + ситуативные предметы ================= */
+const BOOTS = ["power_treads", "phase_boots", "arcane_boots", "tranquil_boots", "boots_of_bearing", "guardian_greaves", "travel_boots", "travel_boots_2"];
+const SIT_TIPS = {
+  black_king_bar: "Против сильного контроля и магического урона",
+  abyssal_blade: "Нужен свой контроль на ловкую цель, которая убегает",
+  skadi: "Против лечения и регенерации, замедляет ловких героев",
+  monkey_king_bar: "Против уклонения: Бабочка, Фантом Ассасин, Windranger",
+  sphere: "Против станов и заклинаний в одну цель",
+  silver_edge: "Отключает пассивки: Бристлбек, Фантом Ассасин, Хускар",
+  nullifier: "Снимает Гоуст Скипетр, Эфириал, Глиммер, Форс Стафф",
+  bloodthorn: "Против героев, которые убегают на заклинаниях",
+  orchid: "Не дать герою колдовать: Шторм, Квопа, Пак",
+  satanic: "Если в драке долго бьют тебя — лечение и стойкость",
+  heart: "Когда нужно много здоровья против взрыва урона",
+  butterfly: "Против физического урона с руки",
+  assault: "Против физического урона, усиливает команду рядом",
+  shivas_guard: "Против ловких героев и иллюзий",
+  blade_mail: "Против героев, которые фокусят тебя первым",
+  lotus_orb: "Против заклинаний в цель: Лион, Лина, Дум",
+  pipe: "Против магического урона по всей команде",
+  crimson_guard: "Против физического урона от многих врагов",
+  eternal_shroud: "Против магического урона",
+  ghost: "Если тебя сразу сносят с руки — спасает несколько секунд",
+  force_staff: "Выбежать из ловушки или догнать",
+  hurricane_pike: "Отбросить ближнего героя от себя",
+  aeon_disk: "Если тебя убивают первым за пару секунд",
+  manta: "Развеять замедления и немоту, больше иллюзий",
+  diffusal_blade: "Против героев с маной, замедляет цель",
+  sange_and_yasha: "Устойчивость к замедлениям и скорость",
+  mjollnir: "Против иллюзий и призывов, быстрый фарм",
+  radiance: "Против иллюзий и уклонения, быстрый фарм",
+  heavens_halberd: "Против одного сильного физического кора",
+  rod_of_atos: "Удержать подвижную цель на месте",
+  gungir: "Свой контроль по области",
+  harpoon: "Догнать цель и начать драку",
+  blink: "Начать драку или прыгнуть на цель",
+  overwhelming_blink: "Начать драку и пережить её",
+  swift_blink: "Прыгнуть на цель и сразу добить",
+  travel_boots: "Быстро пушить и успевать на защиту",
+  refresher: "Двойной ульт в долгих играх",
+  ultimate_scepter: "Усиливает способности героя",
+  aghanims_shard: "Дешёвое усиление способности",
+  mage_slayer: "Против магов, которые взрывают тебя",
+  octarine_core: "Чаще колдовать",
+  echo_sabre: "Сильнее бить в начале драки",
+  maelstrom: "Быстрее фармить волны и лес",
+  desolator: "Быстрее ломать башни и броню",
+  daedalus: "Больше урона с руки, когда фарм уже есть",
+  greater_crit: "Больше урона с руки, когда фарм уже есть",
+  bfury: "Быстрый фарм леса и волн",
+  armlet: "Дёшево много урона и брони для драк",
+  vanguard: "Пережить линию против агрессивных героев",
+  disperser: "Против героев с маной, снимает эффекты, ускоряет союзника",
+  skull_basher: "Дешёвый контроль до Abyssal Blade",
+  kaya_and_sange: "Больше урона заклинаний и живучесть",
+  yasha_and_kaya: "Больше урона заклинаний и скорость",
+  phylactery: "Добавляет урон к заклинаниям в цель",
+  khanda: "Сильный урон заклинанием в цель",
+  parasma: "Против героев с маной: урон по мане и замедление",
+  revenants_brooch: "Бить магией с руки — против уклонения и брони",
+  bloodstone: "Живучесть и лечение от заклинаний",
+  dagon_5: "Добить цель заклинанием на расстоянии",
+  basher: "Дешёвый контроль до Abyssal Blade",
+  wind_waker: "Спасти себя или союзника",
+};
+const heroPop = async hero => {
+  const key = "pp" + hero, c = IC[key];
+  if (c && Date.now() - c.ts < 7 * 864e5) return c.d;
+  const d = await getJSON(`${API}/heroes/${hero}/itemPopularity`);
+  IC[key] = { ts: Date.now(), d }; icSave();
+  return d;
+};
+const q = (b, p) => { const total = b.reduce((s, r) => s + r.g, 0); let acc = 0, prev = Math.max(0, b[0].t - 300); for (const r of b) { if (acc + r.g >= p * total) return Math.round(prev + (r.t - prev) * ((p * total - acc) / r.g)); acc += r.g; prev = r.t; } return prev; };
+let heroSel = null, heroQuery = "", heroReq = 0;
+function heroPool() {
+  const cnt = {};
+  S.games.forEach(g => { const h = g.hero || g.rep?.hero; if (h) cnt[h] = (cnt[h] || 0) + 1; });
+  const mine = Object.entries(cnt).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([h]) => +h);
+  return mine.length ? mine : DEFAULT_POOL.slice();
+}
+function myHeroStats(hero) {
+  const G = S.games.filter(g => (g.hero || g.rep?.hero) == hero);
+  const pc = {}; G.forEach(g => g.pos && (pc[g.pos] = (pc[g.pos] || 0) + 1));
+  const pos = Object.entries(pc).sort((a, b) => b[1] - a[1])[0]?.[0];
+  const t = {};   /* мои тайминги: среднее по играм без турбо */
+  G.filter(g => g.rep && g.rep.mode !== 23).forEach(g => (g.rep.items || []).forEach(i => (t[i.k] = t[i.k] || []).push(i.t)));
+  const my = {}; for (const [k, a] of Object.entries(t)) my[k] = Math.round(a.reduce((x, y) => x + y, 0) / a.length);
+  return { n: G.length, w: G.filter(g => g.win).length, pos, my };
+}
+const TR = { а: "a", б: "b", в: "v", г: "g", д: "d", е: "e", ё: "e", ж: "zh", з: "z", и: "i", й: "y", к: "k", л: "l", м: "m", н: "n", о: "o", п: "p", р: "r", с: "s", т: "t", у: "u", ф: "f", х: "h", ц: "c", ч: "ch", ш: "sh", щ: "sh", ъ: "", ы: "y", ь: "", э: "e", ю: "yu", я: "ya" };
+const heroMatch = (name, q) => {
+  const n = name.toLowerCase(), flat = n.replace(/[^a-z]/g, ""), ini = n.split(/[\s-]+/).map(w => w[0]).join("");
+  const t = q.replace(/дж/g, "j").replace(/кс/g, "x").replace(/[а-яё]/g, c => TR[c] ?? c).replace(/[^a-z]/g, "");
+  const vars = [t, t.replace(/f/g, "ph"), t.replace(/ks/g, "x"), t.replace(/i/g, "y"), t.replace(/y/g, "i"), t.replace(/e/g, "a"), t.replace(/a/g, "u"), t.replace(/a/g, "e")];
+  return n.includes(q) || (t.length >= 2 && (ini === t || vars.some(v => flat.includes(v))));
+};
+function heroPoolHTML() {
+  const ql = heroQuery.trim().toLowerCase();
+  const list = ql ? Object.entries(HEROES).filter(([, h]) => heroMatch(h.n, ql)).slice(0, 8).map(([id]) => +id) : heroPool();
+  return list.map(id => `<button type="button" data-hero="${id}" class="${id == heroSel ? "on" : ""}" title="${esc(heroName(id))}">${heroImg(id)}${ql ? `<span>${esc(heroName(id))}</span>` : ""}</button>`).join("") || `<p class="hint">Никого не нашёл</p>`;
+}
+async function renderHeroes() {
+  const out = $("heroesOut");
+  await loadHeroes();
+  const pool = heroPool();
+  if (!heroSel) heroSel = S.ui.hero && HEROES[S.ui.hero] ? S.ui.hero : pool[0];
+  const st = myHeroStats(heroSel);
+  out.innerHTML = `
+    <div class="hz-search"><input id="heroQ" type="search" autocomplete="off" placeholder="Найти героя…" value="${esc(heroQuery)}"></div>
+    <div class="hz-pool${heroQuery ? " q" : ""}" id="heroPool">${heroPoolHTML()}</div>
+    <div class="hz-hero">${heroImg(heroSel)}<div><b>${esc(heroName(heroSel))}</b><small>${st.n ? `Твои игры: ${st.n} · ${Math.round(st.w / st.n * 100)}% побед${st.pos ? ` · поз. ${st.pos}` : ""}` : "Ты ещё не играл на этом герое"}</small></div></div>
+    <div id="heroBuild"><div class="loading">Собираю популярную сборку…</div></div>`;
+  fillHeroBuild(heroSel, st);
+}
+async function fillHeroBuild(hero, st) {
+  const req = ++heroReq, box = () => req === heroReq ? $("heroBuild") : null;
+  try {
+    await loadItems();
+    const pop = await heroPop(hero);
+    const cnt = {}, early = {};
+    for (const ph of ["early_game_items", "mid_game_items", "late_game_items"]) for (const [id, n] of Object.entries(pop?.[ph] || {})) {
+      const k = ITEMS?.byId?.[id]; if (!k) continue;
+      if (ph === "early_game_items") early[k] = (early[k] || 0) + (+n || 0);
+      if (isCore(k) || BOOTS.includes(k)) cnt[k] = (cnt[k] || 0) + (+n || 0);
+    }
+    const boot = BOOTS.filter(k => cnt[k]).sort((a, b) => (early[b] || cnt[b]) - (early[a] || cnt[a]))[0];
+    let ranked = Object.entries(cnt).filter(([k]) => !BOOTS.includes(k)).sort((a, b) => b[1] - a[1]).map(([k]) => k).slice(0, 18);
+    const partOf = new Set(); ranked.forEach(k => (ITEMS?.[k]?.cp || []).forEach(c => partOf.add(c)));
+    ranked = ranked.filter(k => !partOf.has(k));   // Orchid не нужен, если в списке Bloodthorn
+    const core = ranked.slice(0, 5), sit = ranked.slice(5, 11);
+    const build = (boot ? [boot] : []).concat(core);
+    if (!build.length) { const b = box(); if (b) b.innerHTML = `<p class="hint">OpenDota пока не знает сборок на этого героя.</p>`; return; }
+    /* тайминги: медиана и «поздно» (75%) */
+    const T = {};
+    for (const k of build.concat(sit)) {
+      if (!box()) return;
+      try { const d = await itemTiming(hero, k); if (d) T[k] = { med: d.med, p75: q(d.b, 0.75) }; } catch (e) { if (e.code === "rate") break; }
+    }
+    const b = box(); if (!b) return;
+    const items = build.map(k => ({ k, t: T[k]?.med })).sort((x, y) => (x.t ?? 1e9) - (y.t ?? 1e9));
+    const timed = items.filter(i => i.t != null);
+    const maxT = Math.max(...timed.map(i => i.t), 600), span = Math.ceil(maxT / 60 / 6) * 6 * 60;
+    const key = core.map(k => ({ k, t: T[k]?.med })).find(i => i.t != null);
+    let weak = null;
+    for (const i of items) if (i.t != null && i.t <= 22 * 60 && st.my[i.k] != null) { const d = st.my[i.k] - i.t; if (d >= 90 && (!weak || d > weak.d)) weak = { k: i.k, d }; }
+    const sitT = sit.map(k => ({ k, t: T[k]?.med })).sort((x, y) => (x.t ?? 1e9) - (y.t ?? 1e9));
+    b.innerHTML = `
+      <h2 class="hz-h2">Популярная сборка</h2>
+      <div class="hz-card">
+        ${timed.length ? (() => { const lanes = [], pts = timed.map(i => { const x = Math.min(95, Math.max(5, i.t / span * 100)); let l = lanes.findIndex(v => x - v >= 13); if (l < 0) { l = lanes.length; lanes.push(x); } else lanes[l] = x; return { ...i, x, l }; }), L = lanes.length;
+          return `<div class="hz-tl" style="height:${L * 32 + 30}px"><div class="hz-axis" style="top:${L * 32 + 6}px"></div>
+          ${pts.map(p => `<div class="hz-it" style="left:${p.x}%;top:${(L - 1 - p.l) * 32}px" title="${esc(itemName(p.k))} · ${mmss(p.t)}">${itemImg(p.k, "hz-img") || `<span class="hz-dot"></span>`}<i style="height:${p.l * 32 + 13}px"></i></div>`).join("")}
+          ${[0, 1, 2, 3].map(n => `<span class="hz-tick" style="left:${n * 33.33}%;top:${L * 32 + 12}px">${Math.round(span / 60 * n / 3)}${n === 3 ? " мин" : ""}</span>`).join("")}</div>`; })() : ""}
+        <div class="hz-rows">${items.map(i => { const my = st.my[i.k], d = my != null && i.t != null ? my - i.t : null;
+          return `<div class="hz-row">${itemImg(i.k, "hz-rimg")}<span>${esc(itemName(i.k))}</span><b class="num">${i.t != null ? mmss(i.t) : "—"}</b><span class="hz-me ${d == null ? "" : d <= 0 ? "up" : d >= 60 ? "down" : ""}">${my != null ? "ты " + mmss(my) : ""}</span></div>`; }).join("")}</div>
+        ${key && T[key.k] ? `<div class="hz-chk">⏱ <b>Контрольная точка:</b> ${esc(itemName(key.k))} к ${mmss(T[key.k].med)}. Если её нет к ${mmss(T[key.k].p75)} — ты отстал: меньше драк, больше фарма.</div>` : ""}
+        ${weak ? `<p class="hz-why">Твоё слабое место: <b>${esc(itemName(weak.k))} на ${mmss(weak.d)} позже</b>. Обычно это из-за смертей и пропущенных волн — фарми лес между волнами.</p>` : st.n && Object.keys(st.my).length ? `<p class="hz-why">По твоим играм тайминги в норме 👍</p>` : ""}
+      </div>
+      ${sitT.length ? `<h2 class="hz-h2">Ситуативные предметы</h2>
+      <div class="hz-card hz-sits">${sitT.map(i => `<div class="hz-sit">${itemImg(i.k, "hz-simg")}<div><b>${esc(itemName(i.k))}</b><small>${esc(SIT_TIPS[i.k] || "Собирают по ситуации")}</small></div><span>${i.t != null ? "~" + Math.round(i.t / 60) + " мин" : ""}</span></div>`).join("")}</div>` : ""}
+      <p class="hint center">Сборка и тайминги — по свежим играм из OpenDota. «Ты» — среднее по твоим играм без турбо.</p>`;
+  } catch (e) {
+    const b = box(); if (b) b.innerHTML = `<div class="notice">${e.code === "rate" ? "OpenDota просит подождать минуту." : "Не получилось загрузить сборку. Проверь интернет."}</div>`;
+  }
+}
+$("heroesOut").addEventListener("click", e => {
+  const b = e.target.closest("[data-hero]"); if (!b) return;
+  heroSel = +b.dataset.hero; S.ui.hero = heroSel; heroQuery = ""; save(); renderHeroes(); window.scrollTo(0, 0);
+});
+$("heroesOut").addEventListener("input", e => { if (e.target.id !== "heroQ") return; heroQuery = e.target.value; const p = $("heroPool"); p.innerHTML = heroPoolHTML(); p.classList.toggle("q", !!heroQuery.trim()); });
 
 /* ---------- старт ---------- */
 const startId = new URLSearchParams(location.search).get("match");
