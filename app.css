@@ -803,3 +803,10 @@ html.modal-open,html.modal-open body{overflow:hidden}
 .hm-grid button.on{background:var(--sunk)}
 .hz-pool:not(.q) button img{width:100%;height:34px;aspect-ratio:auto;object-fit:cover}
 .hz-all{aspect-ratio:auto;height:34px}
+/* окно «Все герои»: большие портреты по 3 в ряд, высота считается от ширины экрана (без aspect-ratio — для iPhone) */
+.hm-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 10px;align-items:start}
+.hm-grid button{display:block!important;min-height:0;padding:0!important;text-align:center!important;font-size:12px!important;background:none!important}
+.hm-grid img{display:block;width:100%!important;height:calc((min(100vw, 640px) - 32px - 20px) / 3 * .5625)!important;margin:0 0 5px;border-radius:8px}
+.hm-grid span{display:block;text-align:center}
+.hm-grid button.on img{outline:2px solid var(--red);outline-offset:1px}
+.hm-grid{grid-auto-rows:max-content}.hm-grid button{overflow:visible!important}
