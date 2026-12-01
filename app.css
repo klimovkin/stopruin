@@ -852,3 +852,10 @@ html.modal-open,html.modal-open body{overflow:hidden}
 .hm-grid .hm-tile span{display:block;font-size:12px;font-weight:600;line-height:1.2;color:var(--ink);white-space:normal;overflow-wrap:anywhere}
 .hm-grid .hm-tile.on img{outline:2px solid var(--red);outline-offset:1px}
 .hm-grid>.hint,.hm-grid>.loading,.hm-grid>.notice{width:100%;padding:0 5px}
+/* без тряски при свайпе: страница не двигается вбок, палец двигает только вертикально */
+html,body{overflow-x:hidden;max-width:100%}
+main{overflow-x:clip;touch-action:pan-y pinch-zoom}
+.view{will-change:transform;backface-visibility:hidden}
+@keyframes inL{from{transform:translate3d(18px,0,0)}to{transform:none}}
+@keyframes inR{from{transform:translate3d(-18px,0,0)}to{transform:none}}
+.view.in-l,.view.in-r{animation-duration:.22s;animation-timing-function:cubic-bezier(.25,.8,.35,1)}
