@@ -75,10 +75,10 @@ function toast(t) { const el = $("toast"); el.textContent = t; el.hidden = false
 let HEROES = {};
 try { HEROES = JSON.parse(localStorage.getItem("cc-heroes") || "{}") || {}; } catch (e) {}
 async function loadHeroes() {
-  if (Object.keys(HEROES).length > 100 && HEROES[1]?.r) return;
+  if (Object.keys(HEROES).length > 100 && HEROES[1]?.r && HEROES[1]?.a) return;
   try {
     const list = await getJSON(API + "/heroes");
-    HEROES = {}; list.forEach(h => HEROES[h.id] = { n: h.localized_name, k: h.name.replace("npc_dota_hero_", ""), r: Array.isArray(h.roles) ? h.roles : [] });
+    HEROES = {}; list.forEach(h => HEROES[h.id] = { n: h.localized_name, k: h.name.replace("npc_dota_hero_", ""), r: Array.isArray(h.roles) ? h.roles : [], a: h.primary_attr || "all" });
     try { localStorage.setItem("cc-heroes", JSON.stringify(HEROES)); } catch (e) {}
   } catch (e) {}
 }
@@ -174,15 +174,26 @@ function parseAccount(s) {
 
 /* ---------- вкладки ---------- */
 const TITLES = { match: "Разбор", games: "Матчи", heroes: "Герои", prog: "Прогресс", me: "Настройки" };
-let listScroll = 0;
+let listScroll = 0, prevTab = "games";
+const ORDER = ["games", "heroes", "prog"];
 function show(tab, opt = {}) {
-  const cur = document.querySelector(".view:not([hidden])")?.id;
-  if (cur === "tab-games" && tab === "match") listScroll = scrollY;
+  const cur = document.querySelector(".view:not([hidden])")?.id?.slice(4);
+  if (cur === "games" && tab === "match") listScroll = scrollY;
+  if (tab === "me" && cur !== "me") prevTab = cur === "match" ? "games" : (cur || "games");
   document.querySelectorAll(".view").forEach(v => v.hidden = v.id !== "tab-" + tab);
+  /* анимация: вперёд по вкладкам — справа, назад — слева, настройки — снизу */
+  const ci = ORDER.indexOf(cur === "match" ? "games" : cur), ni = ORDER.indexOf(tab === "match" ? "games" : tab);
+  const dir = tab === "me" ? "up" : cur === "me" ? "fade" : tab === "match" ? "l" : cur === "match" ? "r" : ni > ci ? "l" : ni < ci ? "r" : "";
+  const el = $("tab-" + tab);
+  if (dir && cur && cur !== tab && !opt.noAnim) { el.classList.remove("in-l", "in-r", "in-up", "in-fade"); void el.offsetWidth; el.classList.add("in-" + dir); }
   const navTab = tab === "match" ? "games" : tab;
   document.querySelectorAll(".tabs button").forEach(b => { if (b.dataset.tab === navTab) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
+  const ti = ORDER.indexOf(navTab), tb = document.querySelector(".tabs"); if (ti >= 0) tb.style.setProperty("--ti", ti); tb.classList.toggle("noind", ti < 0);
+  document.querySelector(".brand").hidden = tab === "me" || tab === "match";
+  $("gearBtn").classList.toggle("on", tab === "me");
   $("title").textContent = TITLES[tab];
-  $("backBtn").hidden = tab !== "match";
+  $("backBtn").hidden = tab !== "match" && tab !== "me";
+  $("backBtn").querySelector("span").textContent = tab === "me" ? TITLES[prevTab] : "Матчи";
   $("title").hidden = tab === "match";
   if (tab === "games") { renderList(); sync(); }
   if (tab === "me") renderMe();
@@ -194,7 +205,28 @@ function show(tab, opt = {}) {
   }
   window.scrollTo(0, tab === "games" && opt.restore ? listScroll : 0);
 }
-function goBack() { if (history.state?.v === "match") history.back(); else show("games", { restore: true }); }
+function goBack() {
+  if (!$("tab-me").hidden) { show(prevTab, { restore: prevTab === "games" }); return; }
+  if (history.state?.v === "match") history.back(); else show("games", { restore: true });
+}
+$("gearBtn").addEventListener("click", () => { if ($("tab-me").hidden) { if (history.state?.v === "match") history.replaceState({ v: "list" }, ""); show("me"); } else goBack(); });
+/* свайп влево/вправо — соседняя вкладка */
+(() => {
+  let sx = 0, sy = 0, ok = false;
+  const main = document.querySelector("main");
+  main.addEventListener("touchstart", e => {
+    const t = e.touches[0]; sx = t.clientX; sy = t.clientY;
+    const tab = document.querySelector(".view:not([hidden])")?.id?.slice(4);
+    ok = ORDER.includes(tab) && !e.target.closest("input,textarea,select,.hz-pool,.hcal,.heat,.tlchart,.qchips,.hue,[data-noswipe]");
+  }, { passive: true });
+  main.addEventListener("touchend", e => {
+    if (!ok) return; ok = false;
+    const t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy;
+    if (Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 1.8) return;
+    const tab = document.querySelector(".view:not([hidden])").id.slice(4), i = ORDER.indexOf(tab) + (dx < 0 ? 1 : -1);
+    if (i >= 0 && i < ORDER.length) show(ORDER[i]);
+  }, { passive: true });
+})();
 $("backBtn").addEventListener("click", goBack);
 addEventListener("popstate", e => {
   if (e.state?.v === "match" && e.state.id) { viewing = e.state.id; show("match", { fromPop: true }); }
@@ -1512,7 +1544,7 @@ let heroSel = null, heroQuery = "", heroReq = 0;
 function heroPool() {
   const cnt = {};
   S.games.forEach(g => { const h = g.hero || g.rep?.hero; if (h) cnt[h] = (cnt[h] || 0) + 1; });
-  const mine = Object.entries(cnt).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([h]) => +h);
+  const mine = Object.entries(cnt).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([h]) => +h);
   return mine.length ? mine : DEFAULT_POOL.slice();
 }
 function myHeroStats(hero) {
@@ -1534,7 +1566,8 @@ const heroMatch = (name, q) => {
 function heroPoolHTML() {
   const ql = heroQuery.trim().toLowerCase();
   const list = ql ? Object.entries(HEROES).filter(([, h]) => heroMatch(h.n, ql)).slice(0, 8).map(([id]) => +id) : heroPool();
-  return list.map(id => `<button type="button" data-hero="${id}" class="${id == heroSel ? "on" : ""}" title="${esc(heroName(id))}">${heroImg(id)}${ql ? `<span>${esc(heroName(id))}</span>` : ""}</button>`).join("") || `<p class="hint">Никого не нашёл</p>`;
+  return (list.map(id => `<button type="button" data-hero="${id}" class="${id == heroSel ? "on" : ""}" title="${esc(heroName(id))}">${heroImg(id)}${ql ? `<span>${esc(heroName(id))}</span>` : ""}</button>`).join("") || `<p class="hint">Никого не нашёл</p>`)
+    + (ql ? "" : `<button type="button" class="hz-all" id="allHeroesBtn"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><rect x="14" y="14" width="6" height="6" rx="1.5"/></svg><span>Все герои</span></button>`);
 }
 async function renderHeroes() {
   const out = $("heroesOut");
@@ -1607,11 +1640,49 @@ async function fillHeroBuild(hero, st) {
   }
 }
 $("heroesOut").addEventListener("click", e => {
+  if (e.target.closest("#allHeroesBtn")) { openAllHeroes(); return; }
   const b = e.target.closest("[data-hero]"); if (!b) return;
   heroSel = +b.dataset.hero; S.ui.hero = heroSel; heroQuery = ""; save(); renderHeroes(); window.scrollTo(0, 0);
 });
 $("heroesOut").addEventListener("input", e => { if (e.target.id !== "heroQ") return; heroQuery = e.target.value; const p = $("heroPool"); p.innerHTML = heroPoolHTML(); p.classList.toggle("q", !!heroQuery.trim()); });
 
+
+/* окно «Все герои»: по алфавиту, фильтр по основному атрибуту */
+const ATTRS = { all: "Все", str: "Сила", agi: "Ловкость", int: "Интеллект", uni: "Универсал" };
+let heroAttr = "all";
+function openAllHeroes() {
+  let m = $("heroModal");
+  if (!m) {
+    m = document.createElement("div"); m.id = "heroModal"; m.className = "hmodal";
+    m.innerHTML = `<div class="hm-back" data-close></div><div class="hm-sheet" role="dialog" aria-modal="true" aria-label="Все герои">
+      <div class="hm-head"><b>Все герои</b><button type="button" class="icon" data-close aria-label="Закрыть">✕</button></div>
+      <div class="seg hm-attr" role="group" aria-label="Атрибут"></div>
+      <div class="hm-grid"></div></div>`;
+    document.body.appendChild(m);
+    m.addEventListener("click", e => {
+      if (e.target.closest("[data-close]")) { closeAllHeroes(); return; }
+      const a = e.target.closest("[data-attr]"); if (a) { heroAttr = a.dataset.attr; fillAllHeroes(); return; }
+      const h = e.target.closest("[data-pick]"); if (h) { heroSel = +h.dataset.pick; S.ui.hero = heroSel; heroQuery = ""; save(); closeAllHeroes(); renderHeroes(); window.scrollTo(0, 0); }
+    });
+  }
+  fillAllHeroes();
+  m.hidden = false; document.documentElement.classList.add("modal-open");
+  requestAnimationFrame(() => m.classList.add("open"));
+}
+function closeAllHeroes() {
+  const m = $("heroModal"); if (!m) return;
+  m.classList.remove("open"); document.documentElement.classList.remove("modal-open");
+  setTimeout(() => { if (!m.classList.contains("open")) m.hidden = true; }, 250);
+}
+function fillAllHeroes() {
+  const m = $("heroModal");
+  m.querySelector(".hm-attr").innerHTML = Object.entries(ATTRS).map(([k, n]) => `<button type="button" data-attr="${k}" aria-pressed="${heroAttr === k}">${n}</button>`).join("");
+  const list = Object.entries(HEROES).map(([id, h]) => ({ id: +id, n: h.n, a: h.a === "all" ? "uni" : h.a }))
+    .filter(h => heroAttr === "all" || h.a === heroAttr).sort((x, y) => x.n.localeCompare(y.n));
+  m.querySelector(".hm-grid").innerHTML = list.map(h => `<button type="button" data-pick="${h.id}" class="${h.id == heroSel ? "on" : ""}">${heroImg(h.id).replace(' loading="lazy"', "")}<span>${esc(h.n)}</span></button>`).join("");
+  m.querySelector(".hm-grid").scrollTop = 0;
+}
+document.addEventListener("keydown", e => { if (e.key === "Escape" && $("heroModal") && !$("heroModal").hidden) closeAllHeroes(); });
 /* ---------- старт ---------- */
 const startId = new URLSearchParams(location.search).get("match");
 history.replaceState({ v: "list" }, "");

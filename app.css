@@ -735,3 +735,61 @@ button.back svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-widt
 .hz-ci{width:64px;text-align:center;font-size:11px;line-height:1.25;color:var(--ink)}
 .hz-ci .hz-cimg{width:52px;height:38px;border-radius:7px;display:block;margin:0 auto 5px}
 .hz-arrow{font-style:normal;color:var(--mute);font-size:18px;line-height:38px}
+/* ---------- шестерёнка настроек в шапке ---------- */
+.topin{align-items:center}
+.topr{display:flex;align-items:center;gap:6px;margin-left:auto}
+.gear{width:36px;height:36px;min-width:36px;border-radius:50%;display:grid;place-items:center;color:var(--mute);transition:color .2s,background .2s}
+.gear svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;transition:transform .45s cubic-bezier(.3,1.4,.5,1)}
+.gear:active svg{transform:rotate(30deg)}
+.gear.on{color:var(--red);background:color-mix(in srgb,var(--red) 14%,transparent)}
+.gear.on svg{transform:rotate(90deg)}
+
+/* ---------- нижняя панель: 3 вкладки и бегущий индикатор ---------- */
+.tabs{grid-template-columns:repeat(3,1fr);--ti:0}
+.tabs::before{content:"";position:absolute;top:0;left:calc(6px + (100% - 12px) * (var(--ti) * 2 + 1) / 6 - 14px);width:28px;height:3px;border-radius:0 0 3px 3px;background:var(--red);transition:left .35s cubic-bezier(.3,1.2,.5,1),opacity .2s}
+.tabs.noind::before{opacity:0}
+.tabs button svg{transition:transform .3s cubic-bezier(.3,1.4,.5,1)}
+.tabs button[aria-current="page"] svg{transform:translateY(-2px) scale(1.08)}
+.tabs button:active svg{transform:scale(.9)}
+[data-style="glass"] .tabs::before{top:auto;bottom:4px;border-radius:3px}
+
+/* ---------- анимации смены вкладок (без прозрачности — для Telegram) ---------- */
+.view.in-l{animation:inL .28s cubic-bezier(.2,.8,.3,1)}
+.view.in-r{animation:inR .28s cubic-bezier(.2,.8,.3,1)}
+.view.in-up{animation:inUp .3s cubic-bezier(.2,.8,.3,1)}
+.view.in-fade{animation:inFade .25s ease}
+@keyframes inL{from{transform:translateX(36px)}to{transform:none}}
+@keyframes inR{from{transform:translateX(-36px)}to{transform:none}}
+@keyframes inUp{from{transform:translateY(24px)}to{transform:none}}
+@keyframes inFade{from{transform:scale(.985)}to{transform:none}}
+@media (prefers-reduced-motion:reduce){.view.in-l,.view.in-r,.view.in-up,.view.in-fade{animation:none}.tabs::before{transition:none}}
+.gear.on{color:var(--ink);background:var(--sunk)}
+.brand[hidden]{display:none}
+/* ---------- лента героев: кнопка «Все герои» ---------- */
+.hz-pool{overflow:visible;flex-wrap:nowrap}
+.hz-pool:not(.q){display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
+.hz-pool:not(.q) button img{width:100%;height:auto;aspect-ratio:16/9}
+.hz-all{display:flex!important;flex-direction:column;align-items:center;justify-content:center;gap:1px;opacity:1!important;border:1px dashed var(--line)!important;border-radius:8px!important;background:var(--sunk)!important;color:var(--mute);aspect-ratio:16/9;font-size:9px;font-weight:700;line-height:1.1;text-align:center}
+.hz-all svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.8}
+.hz-all:active{transform:scale(.95)}
+
+/* ---------- окно «Все герои» ---------- */
+html.modal-open,html.modal-open body{overflow:hidden}
+.hmodal{position:fixed;inset:0;z-index:50}
+.hm-back{position:absolute;inset:0;background:rgba(0,0,0,.55);opacity:0;transition:opacity .25s}
+.hm-sheet{position:absolute;left:0;right:0;bottom:0;max-width:640px;margin:0 auto;height:86vh;background:var(--bg);border-radius:20px 20px 0 0;border-top:1px solid var(--line);display:flex;flex-direction:column;padding:10px 16px 0;transform:translateY(100%);transition:transform .3s cubic-bezier(.2,.8,.3,1)}
+.hmodal.open .hm-back{opacity:1}
+.hmodal.open .hm-sheet{transform:none}
+.hm-sheet::before{content:"";width:38px;height:4px;border-radius:2px;background:var(--line);margin:0 auto 8px}
+.hm-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.hm-head b{font-size:20px}
+.hm-attr{margin-bottom:10px}
+.hm-attr button{font-size:11px;padding:0 2px;min-width:0;letter-spacing:-.01em}
+.hm-grid{flex:1;overflow-y:auto;display:grid;grid-template-columns:repeat(4,1fr);gap:10px 8px;align-content:start;padding-bottom:calc(20px + env(safe-area-inset-bottom,0px));-webkit-overflow-scrolling:touch}
+.hm-grid button{padding:0;border:0;background:none;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:11px;line-height:1.2;color:var(--ink);text-align:center}
+.hm-grid img{width:100%;aspect-ratio:16/9;height:auto;object-fit:cover;border-radius:7px;background:var(--sunk)}
+.hm-grid button.on img{outline:2px solid var(--red);outline-offset:1px}
+.hm-grid button:active img{transform:scale(.95)}
+.hm-l{grid-column:1/-1;font-size:12px;font-weight:800;color:var(--mute);padding-top:4px;border-bottom:1px solid var(--line)}
+@media (prefers-reduced-motion:reduce){.hm-sheet,.hm-back{transition:none}}
+.hm-grid button{white-space:normal;min-height:0;height:auto;overflow:visible}.hm-grid span{white-space:normal;overflow-wrap:anywhere;display:block}
