@@ -1691,7 +1691,10 @@ async function fillHeroBuild(hero, st) {
       <div class="hz-card hz-core">${core.map((k, i) => `${i ? `<i class="hz-arrow" aria-hidden="true">›</i>` : ""}<div class="hz-ci">${itemImg(k, "hz-cimg") || ""}<span>${esc(itemName(k))}</span></div>`).join("")}</div>
       ${extra.length ? `<h2 class="hz-h2">Дополнительные предметы</h2>
       <div class="hz-card hz-sits">${extra.map(k => `<div class="hz-sit">${itemImg(k, "hz-simg")}<div><b>${esc(itemName(k))}</b><small>${esc(SIT_TIPS[k] || "Собирают по ситуации")}</small></div></div>`).join("")}</div>` : ""}
+      <h2 class="hz-h2">Контрпики</h2>
+      <div class="hz-card hz-cps" id="heroCounters"><div class="loading">Считаю по свежим матчам…</div></div>
       <p class="hint center">Позиции и сборка — по свежим играм всех игроков из OpenDota.</p>`;
+    fillCounters(hero);
   } catch (e) {
     const b = box(); if (b) b.innerHTML = `<div class="notice">${e.code === "rate" ? "OpenDota просит подождать минуту." : "Не получилось загрузить сборку. Проверь интернет."}</div>`;
   }
@@ -1767,6 +1770,108 @@ async function fillAllHeroes() {
   m.querySelector(".hm-sheet").scrollTop = 0;
 }
 document.addEventListener("keydown", e => { if (e.key === "Escape" && $("heroModal") && !$("heroModal").hidden) closeAllHeroes(); });
+
+/* ---------- контрпики: свежие публичные матчи текущего патча (OpenDota Explorer, последние 2 дня) ---------- */
+const THREAT = {
+  aoe: ["бьёт по площади — задевает сразу тебя, иллюзии и призывы", "не стой кучей с союзниками и заходи в драку после его главных способностей"],
+  stun: ["надёжный контроль — ловит и держит на месте", "держись в тумане, бери BKB или Linken's, не фарми без обзора"],
+  silence: ["немота — не даёт применить способности и предметы", "держи дистанцию, Manta или Lotus снимают немоту, BKB защищает"],
+  burst: ["быстрый магический урон — убивает раньше, чем успеешь среагировать", "больше здоровья, Pipe или BKB, не ходи один"],
+  evasion: ["уклонение — твои удары промахиваются", "Monkey King Bar или Bloodthorn"],
+  brk: ["отключает пассивные способности", "не полагайся на пассивки в драке с ним, держи дистанцию"],
+  mana: ["сжигает ману — без неё ты беспомощен", "дерись, пока мана есть, бери предметы на ману"],
+  heal: ["лечится быстрее, чем ты наносишь урон", "Skadi, Spirit Vessel или Shiva's режут лечение"],
+  tank: ["очень живучий — его долго бить", "не трать на него время в драке, бей тех, кто слабее; против брони — Desolator"],
+  phys: ["сильный физический урон с руки", "Ghost Scepter, Butterfly, Shiva's или Blade Mail"],
+  invis: ["невидимость — нападает внезапно", "носи дасты и сентри, не фарми один у края карты"],
+  chase: ["быстро догоняет и не даёт уйти", "Force Staff, не уходи далеко без обзора"],
+  push: ["быстро ломает башни и давит линии", "вовремя защищай башни, держи телепорт"],
+  slow: ["сильные замедления — не даёт убежать", "Manta или Eul's снимают, держись ближе к своим"],
+  lane: ["сильный на линии — мешает фармить с первых минут", "фарми лес и стаки, проси сапорта о помощи на линии"],
+  illkill: ["особенно хорошо убивает иллюзии и призывы", "не отправляй иллюзии в лоб, дерись из тумана"],
+};
+/* 1–2 главные угрозы героя (ключ — имя героя в OpenDota) */
+const HERO_THREAT = {
+  antimage:"mana chase", axe:"illkill stun", bane:"stun", bloodseeker:"chase", crystal_maiden:"aoe slow", drow_ranger:"phys", earthshaker:"aoe stun",
+  juggernaut:"phys heal", mirana:"stun", morphling:"phys", nevermore:"aoe phys", phantom_lancer:"phys", puck:"silence aoe", pudge:"stun tank", razor:"phys",
+  sand_king:"aoe stun", storm_spirit:"burst chase", sven:"aoe stun", tiny:"burst stun", vengefulspirit:"stun", windrunner:"stun evasion", zuus:"burst aoe",
+  kunkka:"aoe stun", lina:"burst stun", lion:"stun burst", shadow_shaman:"stun push", slardar:"stun phys", tidehunter:"aoe stun", witch_doctor:"aoe stun",
+  lich:"aoe slow", riki:"invis silence", enigma:"aoe stun", tinker:"burst push", sniper:"phys", necrolyte:"heal burst", warlock:"aoe stun", beastmaster:"stun push",
+  queenofpain:"burst aoe", venomancer:"slow aoe", faceless_void:"stun phys", skeleton_king:"tank stun", death_prophet:"push silence", phantom_assassin:"phys evasion",
+  pugna:"burst push", templar_assassin:"phys burst", viper:"brk slow", luna:"aoe phys", dragon_knight:"tank stun", dazzle:"heal", rattletrap:"stun chase",
+  leshrac:"aoe burst", furion:"push", life_stealer:"heal phys", dark_seer:"aoe illkill", clinkz:"invis phys", omniknight:"heal", enchantress:"heal slow",
+  huskar:"phys heal", night_stalker:"silence chase", broodmother:"push", bounty_hunter:"invis", weaver:"invis phys", jakiro:"aoe push", batrider:"stun chase",
+  chen:"heal push", spectre:"chase tank", ancient_apparition:"heal aoe", doom_bringer:"silence tank", ursa:"phys", spirit_breaker:"stun chase", gyrocopter:"aoe phys",
+  alchemist:"stun tank", invoker:"burst stun", silencer:"silence", obsidian_destroyer:"mana burst", lycan:"push phys", brewmaster:"stun tank", shadow_demon:"burst",
+  lone_druid:"push phys", chaos_knight:"stun phys", meepo:"burst chase", treant:"stun heal", ogre_magi:"stun burst", undying:"aoe slow", rubick:"stun",
+  disruptor:"silence stun", nyx_assassin:"mana stun", naga_siren:"illkill push", keeper_of_the_light:"mana push", wisp:"heal", visage:"burst push", slark:"chase phys",
+  medusa:"tank phys", troll_warlord:"phys", centaur:"aoe stun", magnataur:"aoe stun", shredder:"burst tank", bristleback:"tank", tusk:"stun", skywrath_mage:"silence burst",
+  abaddon:"tank heal", elder_titan:"aoe brk", legion_commander:"stun", techies:"burst", ember_spirit:"aoe chase", earth_spirit:"stun silence", abyssal_underlord:"aoe tank",
+  terrorblade:"phys push", phoenix:"aoe heal", oracle:"heal", winter_wyvern:"stun heal", arc_warden:"push", monkey_king:"aoe phys", dark_willow:"stun burst",
+  pangolier:"stun chase", grimstroke:"silence stun", hoodwink:"stun", void_spirit:"burst chase", snapfire:"aoe stun", mars:"aoe stun", ringmaster:"stun",
+  dawnbreaker:"aoe heal", marci:"stun chase", primal_beast:"aoe stun", muerta:"phys", kez:"phys chase", largo:"aoe stun",
+};
+/* ключевые способности героя — чтобы объяснение было конкретным */
+const HERO_KEYS = {
+  antimage:"Mana Break и Mana Void", axe:"Berserker's Call и Counter Helix", bane:"Fiend's Grip", bloodseeker:"Rupture и Thirst", crystal_maiden:"Freezing Field", drow_ranger:"Marksmanship",
+  earthshaker:"Echo Slam", juggernaut:"Blade Fury и Omnislash", mirana:"Sacred Arrow", morphling:"Waveform и Adaptive Strike", nevermore:"Shadowraze и Requiem", phantom_lancer:"иллюзии",
+  puck:"Dream Coil и Waning Rift", pudge:"Meat Hook и Dismember", razor:"Static Link", sand_king:"Epicenter и Sand Storm", storm_spirit:"Ball Lightning", sven:"Storm Hammer и Great Cleave",
+  tiny:"Avalanche и Toss", vengefulspirit:"Magic Missile", windrunner:"Shackleshot и Windrun", zuus:"Thundergod's Wrath", kunkka:"Torrent и Ghostship", lina:"Laguna Blade", lion:"Hex и Finger of Death",
+  shadow_shaman:"Shackles и Hex", slardar:"Slithereen Crush и Corrosive Haze", tidehunter:"Ravage и Anchor Smash", witch_doctor:"Maledict и Death Ward", lich:"Chain Frost", riki:"Smoke Screen и невидимость",
+  enigma:"Black Hole и Midnight Pulse", tinker:"Laser и Rearm", sniper:"Assassinate и Shrapnel", necrolyte:"Heartstopper Aura и Reaper's Scythe", warlock:"Chaotic Offering и Upheaval", beastmaster:"Primal Roar",
+  queenofpain:"Scream of Pain и Sonic Wave", venomancer:"Poison Nova и Plague Wards", faceless_void:"Chronosphere", skeleton_king:"Reincarnation", death_prophet:"Exorcism и Silence", phantom_assassin:"Coup de Grace и Blur",
+  pugna:"Nether Ward и Life Drain", templar_assassin:"Refraction и Meld", viper:"Nethertoxin и Viper Strike", luna:"Eclipse и Moon Glaives", dragon_knight:"Dragon Tail и Elder Dragon Form", dazzle:"Shallow Grave",
+  rattletrap:"Hookshot и Power Cogs", leshrac:"Pulse Nova и Diabolic Edict", furion:"Teleportation и Treants", life_stealer:"Feast и Rage", dark_seer:"Vacuum и Wall of Replica", clinkz:"Skeleton Walk",
+  omniknight:"Guardian Angel и Purification", enchantress:"Untouchable", huskar:"Burning Spear и Life Break", night_stalker:"Crippling Fear и Hunter in the Night", broodmother:"пауки и паутина",
+  bounty_hunter:"Track и Shadow Walk", weaver:"Shukuchi и Time Lapse", jakiro:"Macropyre и Ice Path", batrider:"Flaming Lasso", chen:"армия крипов", spectre:"Haunt и Dispersion",
+  ancient_apparition:"Ice Blast", doom_bringer:"Doom", ursa:"Fury Swipes", spirit_breaker:"Charge of Darkness", gyrocopter:"Flak Cannon и Call Down", alchemist:"Unstable Concoction",
+  invoker:"комбо заклинаний", silencer:"Global Silence", obsidian_destroyer:"Arcane Orb и Sanity's Eclipse", lycan:"Shapeshift и волки", brewmaster:"Primal Split", shadow_demon:"Disruption и Demonic Purge",
+  lone_druid:"медведь", chaos_knight:"Chaos Bolt и Phantasm", meepo:"Poof и Earthbind", treant:"Overgrowth", ogre_magi:"Fireblast и Multicast", undying:"Tombstone и Flesh Golem",
+  rubick:"Telekinesis и Spell Steal", disruptor:"Static Storm и Kinetic Field", nyx_assassin:"Impale и Mana Burn", naga_siren:"Song of the Siren и иллюзии", keeper_of_the_light:"Illuminate и Mana Leak",
+  wisp:"Tether и Relocate", visage:"Familiars", slark:"Pounce и Shadow Dance", medusa:"Mana Shield и Split Shot", troll_warlord:"Battle Trance", centaur:"Hoof Stomp и Stampede",
+  magnataur:"Reverse Polarity и Empower", shredder:"Whirling Death и Chakram", bristleback:"Quill Spray и Bristleback", tusk:"Snowball и Walrus Punch", skywrath_mage:"Ancient Seal и Mystic Flare",
+  abaddon:"Aphotic Shield и Borrowed Time", elder_titan:"Echo Stomp и Natural Order", legion_commander:"Duel", techies:"мины", ember_spirit:"Sleight of Fist и Searing Chains",
+  earth_spirit:"Boulder Smash и Magnetize", abyssal_underlord:"Firestorm и Pit of Malice", terrorblade:"Sunder и Metamorphosis", phoenix:"Supernova и Sun Ray", oracle:"False Promise",
+  winter_wyvern:"Winter's Curse и Cold Embrace", arc_warden:"Tempest Double", monkey_king:"Wukong's Command", dark_willow:"Cursed Crown и Bedlam", pangolier:"Rolling Thunder",
+  grimstroke:"Soulbind и Ink Swell", hoodwink:"Bushwhack", void_spirit:"Astral Step и Resonant Pulse", snapfire:"Mortimer Kisses", mars:"Arena of Blood", ringmaster:"Tame the Beasts",
+  dawnbreaker:"Solar Guardian и Celestial Hammer", marci:"Unleash и Dispose", primal_beast:"Onslaught и Pulverize", muerta:"Pierce the Veil и Dead Shot", kez:"Raptor Dance",
+};
+const ILLUSION_HEROES = ["phantom_lancer", "naga_siren", "chaos_knight", "terrorblade", "meepo", "arc_warden", "lone_druid", "broodmother", "manta"];
+function counterWhy(hero, enemy) {
+  const tags = (HERO_THREAT[HEROES[enemy]?.k] || "stun").split(" "), me = HEROES[hero]?.k;
+  let t = tags[0];
+  if (ILLUSION_HEROES.includes(me)) t = tags.find(x => x === "aoe" || x === "illkill") || t;
+  if (["medusa", "obsidian_destroyer", "storm_spirit", "zuus", "lina"].includes(me)) t = tags.find(x => x === "mana" || x === "silence") || t;
+  if (["phantom_assassin", "windrunner", "brewmaster"].includes(me)) t = tags.find(x => x === "evasion" || x === "brk") || t;
+  return THREAT[t] || THREAT.stun;
+}
+async function heroCounters(hero) {
+  const key = "cp" + hero, c = IC[key];
+  if (c && Date.now() - c.ts < 2 * 864e5) return c.d;
+  const from = Math.floor(Date.now() / 1000) - 2 * 86400;
+  const sql = `SELECT e AS h, count(*) AS g, sum(CASE WHEN (${hero} = ANY(radiant_team)) = radiant_win THEN 1 ELSE 0 END) AS w FROM public_matches, unnest(CASE WHEN ${hero} = ANY(radiant_team) THEN dire_team ELSE radiant_team END) e WHERE start_time > ${from} AND (${hero} = ANY(radiant_team) OR ${hero} = ANY(dire_team)) GROUP BY e`;
+  const [res, stats] = await Promise.all([getJSON(`${API}/explorer?sql=${encodeURIComponent(sql)}`), IC.hstats && Date.now() - IC.hstats.ts < 2 * 864e5 ? IC.hstats.d : getJSON(`${API}/heroStats`).then(d => { const o = {}; d.forEach(x => { if (x.pub_pick) o[x.id] = x.pub_win / x.pub_pick; }); IC.hstats = { ts: Date.now(), d: o }; return o; })]);
+  const rows = (res?.rows || []).filter(r => +r.g >= 150);
+  /* насколько враг выигрывает против этого героя чаще, чем в среднем */
+  const d = rows.map(r => ({ h: +r.h, g: +r.g, wr: Math.round((1 - r.w / r.g) * 1000) / 10, adv: Math.round(((1 - r.w / r.g) - (stats[r.h] ?? 0.5)) * 1000) / 10 }))
+    .filter(x => x.adv > 0).sort((a, b) => b.adv - a.adv).slice(0, 5);
+  IC[key] = { ts: Date.now(), d }; icSave();
+  return d;
+}
+async function fillCounters(hero) {
+  const box = $("heroCounters"); if (!box) return;
+  try {
+    const list = await heroCounters(hero);
+    if ($("heroCounters") !== box || heroSel != hero) return;
+    box.innerHTML = list.length ? list.map(x => { const [why, what] = counterWhy(hero, x.h);
+      const ab = HERO_KEYS[HEROES[x.h]?.k];
+      return `<div class="cp-row">${heroImg(x.h)}<div class="cp-b"><div class="cp-top"><b>${esc(heroName(x.h))}</b><span class="cp-wr">+${x.adv}%</span></div><p><span>Почему:</span> ${ab ? `<b class="cp-ab">${esc(ab)}</b> — ` : ""}${esc(why)}.</p><p><span>Что делать:</span> ${esc(what)}.</p></div></div>`; }).join("")
+      + `<p class="hint" style="margin:8px 0 0">По публичным матчам последних 2 дней (патч ${esc(PATCH || "текущий")}). «+3%» — этот герой выигрывает против ${esc(heroName(hero))} на 3% чаще, чем обычно.</p>`
+      : `<p class="hint">Явных контрпиков в свежих матчах не видно.</p>`;
+  } catch (e) { box.innerHTML = `<p class="hint">${e.code === "rate" ? "OpenDota просит подождать минуту." : "Не получилось загрузить контрпики. Попробуй позже."}</p>`; }
+}
+let PATCH = "";
+getJSON(`${API}/constants/patch`).then(p => { PATCH = Array.isArray(p) && p.length ? p[p.length - 1].name : ""; }).catch(() => {});
 /* ---------- старт ---------- */
 const startId = new URLSearchParams(location.search).get("match");
 history.replaceState({ v: "list" }, "");

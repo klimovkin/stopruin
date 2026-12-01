@@ -871,3 +871,14 @@ main{overflow-x:clip;touch-action:pan-y pinch-zoom}
 .brow.good .bbar>i{background:var(--green)}
 .brow.bad .bbar>i{background:var(--bad)}
 .brow small{display:block;color:var(--mute);font-size:12px;margin-top:3px}
+/* ---------- контрпики ---------- */
+.hz-cps{display:grid;gap:0;padding:4px 14px 12px}
+.cp-row{display:grid;grid-template-columns:64px 1fr;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.cp-row:last-of-type{border-bottom:0}
+.cp-row>img{width:64px;height:36px;border-radius:7px;object-fit:cover;background:var(--sunk)}
+.cp-top{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.cp-top b{font-size:15px}
+.cp-wr{color:var(--bad);font-weight:700;font-size:13px;font-variant-numeric:tabular-nums}
+.cp-b p{margin:4px 0 0;font-size:13px;line-height:1.4;color:var(--ink)}
+.cp-b p span{color:var(--mute)}
+.cp-ab{font-weight:700;color:var(--ink)}
