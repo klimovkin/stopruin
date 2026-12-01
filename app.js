@@ -1266,9 +1266,9 @@ function notifSec() {
     sum = "Нужен аккаунт";
     body = `<p class="hint">Сначала привяжи аккаунт Dota в «Профиле» — бот будет следить за его играми.</p>`;
   } else {
-    sum = !n.on ? "Выключены" : [n.mode === "loss" ? "после поражений" : n.mode === "none" ? null : "после каждой игры", n.daily ? "итог дня" : null].filter(Boolean).join(" · ") || "Включены";
+    sum = !n.on ? "Выключены" : [n.mode === "win" ? "после побед" : n.mode === "none" ? null : "после каждой игры", n.daily ? "итог дня" : null].filter(Boolean).join(" · ") || "Включены";
     body = `<div class="toggles"><label class="tg"><span>Сообщения от бота</span><input type="checkbox" data-notif="on" ${n.on ? "checked" : ""} ${notifBusy ? "disabled" : ""}><i aria-hidden="true"></i></label></div>` +
-      (n.on ? `<div class="f"><span>Когда писать</span><div class="seg" role="group">${[["all", "После каждой игры"], ["loss", "После поражений"], ["none", "Не писать"]].map(([v, t]) => `<button type="button" data-nmode="${v}" aria-pressed="${n.mode === v}">${t}</button>`).join("")}</div></div>
+      (n.on ? `<div class="f"><span>Когда писать</span><div class="seg" role="group">${[["all", "После каждой игры"], ["win", "После побед"], ["none", "Не писать"]].map(([v, t]) => `<button type="button" data-nmode="${v}" aria-pressed="${n.mode === v}">${t}</button>`).join("")}</div></div>
         <div class="toggles"><label class="tg"><span>Итог дня в 23:00</span><input type="checkbox" data-notif="daily" ${n.daily ? "checked" : ""}><i aria-hidden="true"></i></label></div>
         <p class="hint">Сообщение приходит через 2–10 минут после матча — когда игра появится в OpenDota.</p>` : `<p class="hint">Победа или поражение, KDA и главный совет — прямо в чат, через несколько минут после игры.</p>`);
   }

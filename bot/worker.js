@@ -38,7 +38,7 @@ export default {
       const old = (await env.KV.get(key, "json")) || {};
       const r = {
         acc,
-        mode: body.mode === "loss" ? "loss" : body.mode === "none" ? "none" : "all",
+        mode: ["win", "none"].includes(body.mode) ? body.mode : "all",
         daily: !!body.daily,
         tz: Number.isFinite(+body.tz) ? Math.max(-840, Math.min(840, +body.tz)) : -180,
         last: old.acc === acc ? old.last : 0,
@@ -51,6 +51,7 @@ export default {
         if (list && list[0]) { r.last = list[0].match_id; r.lastAt = list[0].start_time + (list[0].duration || 0); }
       }
       await env.KV.put(key, JSON.stringify(r));
+      if (!old.acc) await tg(env, "sendMessage", { chat_id: user.id, text: "🔔 <b>Уведомления включены</b>\nНапишу через несколько минут после твоей следующей игры." + (r.daily ? "\nИтог дня — в 23:00." : "") + "\n\nВыключить: Настройки → Уведомления.", parse_mode: "HTML" });
       return json({ on: true, mode: r.mode, daily: r.daily });
     }
     return json({ error: "not_found" }, 404);
@@ -136,13 +137,17 @@ async function tick(env, when) {
       const idle = now - (r.lastAt || 0) > ACTIVE_FOR;
       if (!idle || minute % 15 < 3) {
         const list = await od(`/players/${r.acc}/recentMatches`);
+        if (list && list.length && !r.last) {  // первая удачная проверка: запоминаем последнюю игру, старые не присылаем
+          r.last = Math.max(...list.map(m => m.match_id)); const top = list.find(m => m.match_id === r.last); r.lastAt = top.start_time + (top.duration || 0);
+          await env.KV.put(name, JSON.stringify(r)); continue;
+        }
         const fresh = (list || []).filter(m => m.match_id > (r.last || 0)).sort((a, b) => a.match_id - b.match_id).slice(-3);
         for (const m of fresh) {
           H = H || await heroes(env);
           const d = localDate(m.start_time, r.tz);
           if (!r.day || r.day.d !== d) r.day = { d, w: 0, l: 0 };
           won(m) ? r.day.w++ : r.day.l++;
-          if (r.mode === "all" || (r.mode === "loss" && !won(m))) {
+          if (r.mode === "all" || (r.mode === "win" && won(m))) {
             const res = await tg(env, "sendMessage", { chat_id: chat, text: matchText(m, H), parse_mode: "HTML", reply_markup: btn(m.match_id) });
             if (!res.ok && res.error_code === 403) { await env.KV.delete(name); dirty = false; r.gone = true; break; }
           }
