@@ -445,7 +445,7 @@ async function openMatch(id, forceSlot) {
     if (!p) { renderPicker(m); return; }
     if (forceSlot != null && p.account_id && !S.account) { S.account = String(p.account_id); save(); toast("Запомнил твой профиль"); }
     const r = analyze(m, p);
-    storeGame(r, p.account_id || S.account);
+    storeGame(r, p.account_id || S.account, !S.account || String(p.account_id) !== String(S.account));
     viewing = r.match_id;
     history.replaceState({ v: "match", id: viewing }, "");
     renderMatchView();
@@ -463,8 +463,8 @@ function renderPicker(m) {
   $("matchOut").querySelector(".heroPick").addEventListener("click", e => { const b = e.target.closest("[data-slot]"); if (b) openMatch(m.match_id, +b.dataset.slot); });
 }
 
-function storeGame(r, acc) {
-  const g = { acc: acc != null ? String(acc) : (S.account || null), v: r.v, match_id: r.match_id, at: r.at, lobby: r.lobby, mode: r.mode, pos: r.pos, posManual: r.posManual, obs: r.obs, hero: r.hero, win: r.win, dur: r.dur, k: r.k, d: r.d, a: r.a, lh10: r.lh10, gpm: r.gpm, probs: r.probIds, parsed: r.parsed, rep: r };
+function storeGame(r, acc, link) {
+  const g = { acc: acc != null ? String(acc) : (S.account || null), link: !!link || undefined, v: r.v, match_id: r.match_id, at: r.at, lobby: r.lobby, mode: r.mode, pos: r.pos, posManual: r.posManual, obs: r.obs, hero: r.hero, win: r.win, dur: r.dur, k: r.k, d: r.d, a: r.a, lh10: r.lh10, gpm: r.gpm, probs: r.probIds, parsed: r.parsed, rep: r };
   S.games = S.games.filter(x => x.match_id !== g.match_id);
   S.games.push(g); S.games.sort((a, b) => a.at - b.at);
   if (S.games.length > 300) S.games = S.games.slice(-300);
@@ -801,16 +801,19 @@ function openStored(id) {
 }
 $("syncBtn").addEventListener("click", () => sync(true));
 
+/* сверка: в списке только игры этого аккаунта (по полному списку его матчей в OpenDota) и матчи, разобранные по ссылке */
+let verifiedAt = 0, verifiedAcc = null;
 async function untangle() {
-  if (!S.account || !S.games.some(g => !g.acc)) return;
+  if (!S.account || (verifiedAcc === S.account && Date.now() - verifiedAt < 10 * 60e3)) return;
+  const acc = S.account;
   try {
-    const mine = new Set((await getJSON(`${API}/players/${S.account}/matches?limit=1000&project=start_time`)).map(x => x.match_id));
-    if (!mine.size) return;
+    const mine = new Set((await getJSON(`${API}/players/${acc}/matches?limit=2000&project=start_time`)).map(x => x.match_id));
+    if (!mine.size || S.account !== acc) return;
+    verifiedAt = Date.now(); verifiedAcc = acc;
     const other = [];
-    S.games = S.games.filter(g => { if (g.acc) return true; if (mine.has(g.match_id)) { g.acc = S.account; return true; } other.push(g); return false; });
-    if (other.length) { S.gamesBy = S.gamesBy || {}; S.gamesBy._other = (S.gamesBy._other || []).concat(other).slice(-120); }
-    save();
-    if (other.length) toast(`Убрал из списка чужие игры: ${other.length}`);
+    S.games = S.games.filter(g => { if (g.link || mine.has(g.match_id)) { if (!g.link) g.acc = acc; return true; } other.push(g); return false; });
+    if (other.length) { S.gamesBy = S.gamesBy || {}; S.gamesBy._other = (S.gamesBy._other || []).concat(other).slice(-120); save(); refreshList(); toast(`Убрал из списка чужие игры: ${other.length}`); }
+    else save();
   } catch (e) {}
 }
 async function sync(force) {
