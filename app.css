@@ -853,7 +853,7 @@ html.modal-open,html.modal-open body{overflow:hidden}
 .hm-grid .hm-tile.on img{outline:2px solid var(--red);outline-offset:1px}
 .hm-grid>.hint,.hm-grid>.loading,.hm-grid>.notice{width:100%;padding:0 5px}
 /* без тряски при свайпе: страница не двигается вбок, палец двигает только вертикально */
-html,body{overflow-x:hidden;max-width:100%}
+body{overflow-x:clip}
 main{overflow-x:clip;touch-action:pan-y pinch-zoom}
 .view{will-change:transform;backface-visibility:hidden}
 @keyframes inL{from{transform:translate3d(18px,0,0)}to{transform:none}}
