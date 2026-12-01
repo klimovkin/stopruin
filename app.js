@@ -75,10 +75,10 @@ function toast(t) { const el = $("toast"); el.textContent = t; el.hidden = false
 let HEROES = {};
 try { HEROES = JSON.parse(localStorage.getItem("cc-heroes") || "{}") || {}; } catch (e) {}
 async function loadHeroes() {
-  if (Object.keys(HEROES).length > 100) return;
+  if (Object.keys(HEROES).length > 100 && HEROES[1]?.r) return;
   try {
     const list = await getJSON(API + "/heroes");
-    HEROES = {}; list.forEach(h => HEROES[h.id] = { n: h.localized_name, k: h.name.replace("npc_dota_hero_", "") });
+    HEROES = {}; list.forEach(h => HEROES[h.id] = { n: h.localized_name, k: h.name.replace("npc_dota_hero_", ""), r: Array.isArray(h.roles) ? h.roles : [] });
     try { localStorage.setItem("cc-heroes", JSON.stringify(HEROES)); } catch (e) {}
   } catch (e) {}
 }
@@ -1479,7 +1479,6 @@ const heroPop = async hero => {
   IC[key] = { ts: Date.now(), d }; icSave();
   return d;
 };
-const q = (b, p) => { const total = b.reduce((s, r) => s + r.g, 0); let acc = 0, prev = Math.max(0, b[0].t - 300); for (const r of b) { if (acc + r.g >= p * total) return Math.round(prev + (r.t - prev) * ((p * total - acc) / r.g)); acc += r.g; prev = r.t; } return prev; };
 let heroSel = null, heroQuery = "", heroReq = 0;
 function heroPool() {
   const cnt = {};
@@ -1494,7 +1493,7 @@ function myHeroStats(hero) {
   const t = {};   /* мои тайминги: среднее по играм без турбо */
   G.filter(g => g.rep && g.rep.mode !== 23).forEach(g => (g.rep.items || []).forEach(i => (t[i.k] = t[i.k] || []).push(i.t)));
   const my = {}; for (const [k, a] of Object.entries(t)) my[k] = Math.round(a.reduce((x, y) => x + y, 0) / a.length);
-  return { n: G.length, w: G.filter(g => g.win).length, pos, my };
+  return { n: G.length, w: G.filter(g => g.win).length, pos, pc, my };
 }
 const TR = { а: "a", б: "b", в: "v", г: "g", д: "d", е: "e", ё: "e", ж: "zh", з: "z", и: "i", й: "y", к: "k", л: "l", м: "m", н: "n", о: "o", п: "p", р: "r", с: "s", т: "t", у: "u", ф: "f", х: "h", ц: "c", ч: "ch", ш: "sh", щ: "sh", ъ: "", ы: "y", ь: "", э: "e", ю: "yu", я: "ya" };
 const heroMatch = (name, q) => {
@@ -1518,56 +1517,53 @@ async function renderHeroes() {
     <div class="hz-search"><input id="heroQ" type="search" autocomplete="off" placeholder="Найти героя…" value="${esc(heroQuery)}"></div>
     <div class="hz-pool${heroQuery ? " q" : ""}" id="heroPool">${heroPoolHTML()}</div>
     <div class="hz-hero">${heroImg(heroSel)}<div><b>${esc(heroName(heroSel))}</b><small>${st.n ? `Твои игры: ${st.n} · ${Math.round(st.w / st.n * 100)}% побед${st.pos ? ` · поз. ${st.pos}` : ""}` : "Ты ещё не играл на этом герое"}</small></div></div>
-    <div id="heroBuild"><div class="loading">Собираю популярную сборку…</div></div>`;
+    <div id="heroBuild"><div class="loading">Собираю сборку…</div></div>`;
   fillHeroBuild(heroSel, st);
+}
+function heroPositions(hero, st) {
+  const r = HEROES[hero]?.r || [], has = x => r.includes(x), p = new Set();
+  if (has("Carry")) p.add(1);
+  if (has("Nuker") && (has("Escape") || has("Carry") || has("Pusher"))) p.add(2);
+  if (has("Durable") || has("Initiator")) p.add(3);
+  if (has("Support")) { p.add(4); p.add(5); }
+  Object.keys(st.pc || {}).forEach(x => p.add(+x));
+  if (!p.size) p.add(1);
+  return [...p].sort();
 }
 async function fillHeroBuild(hero, st) {
   const req = ++heroReq, box = () => req === heroReq ? $("heroBuild") : null;
   try {
     await loadItems();
     const pop = await heroPop(hero);
-    const cnt = {}, early = {};
-    for (const ph of ["early_game_items", "mid_game_items", "late_game_items"]) for (const [id, n] of Object.entries(pop?.[ph] || {})) {
-      const k = ITEMS?.byId?.[id]; if (!k) continue;
-      if (ph === "early_game_items") early[k] = (early[k] || 0) + (+n || 0);
-      if (isCore(k) || BOOTS.includes(k)) cnt[k] = (cnt[k] || 0) + (+n || 0);
-    }
+    const cnt = {}, phase = {}, early = {};
+    ["early_game_items", "mid_game_items", "late_game_items"].forEach((ph, pi) => {
+      for (const [id, n] of Object.entries(pop?.[ph] || {})) {
+        const k = ITEMS?.byId?.[id]; if (!k) continue;
+        if (pi === 0) early[k] = (early[k] || 0) + (+n || 0);
+        if (!isCore(k) && !BOOTS.includes(k)) continue;
+        cnt[k] = (cnt[k] || 0) + (+n || 0);
+        if (!phase[k] || (+n || 0) > phase[k].n) phase[k] = { pi, n: +n || 0 };
+      }
+    });
     const boot = BOOTS.filter(k => cnt[k]).sort((a, b) => (early[b] || cnt[b]) - (early[a] || cnt[a]))[0];
     let ranked = Object.entries(cnt).filter(([k]) => !BOOTS.includes(k)).sort((a, b) => b[1] - a[1]).map(([k]) => k).slice(0, 18);
     const partOf = new Set(); ranked.forEach(k => (ITEMS?.[k]?.cp || []).forEach(c => partOf.add(c)));
     ranked = ranked.filter(k => !partOf.has(k));   // Orchid не нужен, если в списке Bloodthorn
-    const core = ranked.slice(0, 5), sit = ranked.slice(5, 11);
-    const build = (boot ? [boot] : []).concat(core);
-    if (!build.length) { const b = box(); if (b) b.innerHTML = `<p class="hint">OpenDota пока не знает сборок на этого героя.</p>`; return; }
-    /* тайминги: медиана и «поздно» (75%) */
-    const T = {};
-    for (const k of build.concat(sit)) {
-      if (!box()) return;
-      try { const d = await itemTiming(hero, k); if (d) T[k] = { med: d.med, p75: q(d.b, 0.75) }; } catch (e) { if (e.code === "rate") break; }
-    }
+    /* ключевые — по порядку покупки: ботинки, затем середина игры, затем поздняя */
+    const core = (boot ? [boot] : []).concat(ranked.slice(0, 5).sort((a, b) => phase[a].pi - phase[b].pi || cnt[b] - cnt[a]));
+    const extra = ranked.slice(5, 11);
     const b = box(); if (!b) return;
-    const items = build.map(k => ({ k, t: T[k]?.med })).sort((x, y) => (x.t ?? 1e9) - (y.t ?? 1e9));
-    const timed = items.filter(i => i.t != null);
-    const maxT = Math.max(...timed.map(i => i.t), 600), span = Math.ceil(maxT / 60 / 6) * 6 * 60;
-    const key = core.map(k => ({ k, t: T[k]?.med })).find(i => i.t != null);
-    let weak = null;
-    for (const i of items) if (i.t != null && i.t <= 22 * 60 && st.my[i.k] != null) { const d = st.my[i.k] - i.t; if (d >= 90 && (!weak || d > weak.d)) weak = { k: i.k, d }; }
-    const sitT = sit.map(k => ({ k, t: T[k]?.med })).sort((x, y) => (x.t ?? 1e9) - (y.t ?? 1e9));
+    if (!core.length) { b.innerHTML = `<p class="hint">OpenDota пока не знает сборок на этого героя.</p>`; return; }
+    const POSN = { 1: "Керри", 2: "Мид", 3: "Оффлейн", 4: "Саппорт 4", 5: "Саппорт 5" };
+    const pos = heroPositions(hero, st);
     b.innerHTML = `
-      <h2 class="hz-h2">Популярная сборка</h2>
-      <div class="hz-card">
-        ${timed.length ? (() => { const lanes = [], pts = timed.map(i => { const x = Math.min(95, Math.max(5, i.t / span * 100)); let l = lanes.findIndex(v => x - v >= 13); if (l < 0) { l = lanes.length; lanes.push(x); } else lanes[l] = x; return { ...i, x, l }; }), L = lanes.length;
-          return `<div class="hz-tl" style="height:${L * 32 + 30}px"><div class="hz-axis" style="top:${L * 32 + 6}px"></div>
-          ${pts.map(p => `<div class="hz-it" style="left:${p.x}%;top:${(L - 1 - p.l) * 32}px" title="${esc(itemName(p.k))} · ${mmss(p.t)}">${itemImg(p.k, "hz-img") || `<span class="hz-dot"></span>`}<i style="height:${p.l * 32 + 13}px"></i></div>`).join("")}
-          ${[0, 1, 2, 3].map(n => `<span class="hz-tick" style="left:${n * 33.33}%;top:${L * 32 + 12}px">${Math.round(span / 60 * n / 3)}${n === 3 ? " мин" : ""}</span>`).join("")}</div>`; })() : ""}
-        <div class="hz-rows">${items.map(i => { const my = st.my[i.k], d = my != null && i.t != null ? my - i.t : null;
-          return `<div class="hz-row">${itemImg(i.k, "hz-rimg")}<span>${esc(itemName(i.k))}</span><b class="num">${i.t != null ? mmss(i.t) : "—"}</b><span class="hz-me ${d == null ? "" : d <= 0 ? "up" : d >= 60 ? "down" : ""}">${my != null ? "ты " + mmss(my) : ""}</span></div>`; }).join("")}</div>
-        ${key && T[key.k] ? `<div class="hz-chk">⏱ <b>Контрольная точка:</b> ${esc(itemName(key.k))} к ${mmss(T[key.k].med)}. Если её нет к ${mmss(T[key.k].p75)} — ты отстал: меньше драк, больше фарма.</div>` : ""}
-        ${weak ? `<p class="hz-why">Твоё слабое место: <b>${esc(itemName(weak.k))} на ${mmss(weak.d)} позже</b>. Обычно это из-за смертей и пропущенных волн — фарми лес между волнами.</p>` : st.n && Object.keys(st.my).length ? `<p class="hz-why">По твоим играм тайминги в норме 👍</p>` : ""}
-      </div>
-      ${sitT.length ? `<h2 class="hz-h2">Ситуативные предметы</h2>
-      <div class="hz-card hz-sits">${sitT.map(i => `<div class="hz-sit">${itemImg(i.k, "hz-simg")}<div><b>${esc(itemName(i.k))}</b><small>${esc(SIT_TIPS[i.k] || "Собирают по ситуации")}</small></div><span>${i.t != null ? "~" + Math.round(i.t / 60) + " мин" : ""}</span></div>`).join("")}</div>` : ""}
-      <p class="hint center">Сборка и тайминги — по свежим играм из OpenDota. «Ты» — среднее по твоим играм без турбо.</p>`;
+      <h2 class="hz-h2">Позиции</h2>
+      <div class="hz-pos">${pos.map(n => `<span class="${st.pc?.[n] ? "me" : ""}"><b>${n}</b>${POSN[n]}${st.pc?.[n] ? `<small>ты: ${plural(st.pc[n], "игра", "игры", "игр")}</small>` : ""}</span>`).join("")}</div>
+      <h2 class="hz-h2">Ключевые предметы</h2>
+      <div class="hz-card hz-core">${core.map((k, i) => `${i ? `<i class="hz-arrow" aria-hidden="true">›</i>` : ""}<div class="hz-ci">${itemImg(k, "hz-cimg") || ""}<span>${esc(itemName(k))}</span></div>`).join("")}</div>
+      ${extra.length ? `<h2 class="hz-h2">Дополнительные предметы</h2>
+      <div class="hz-card hz-sits">${extra.map(k => `<div class="hz-sit">${itemImg(k, "hz-simg")}<div><b>${esc(itemName(k))}</b><small>${esc(SIT_TIPS[k] || "Собирают по ситуации")}</small></div></div>`).join("")}</div>` : ""}
+      <p class="hint center">Сборка — по свежим играм из OpenDota. Позиции — по ролям героя и твоим играм.</p>`;
   } catch (e) {
     const b = box(); if (b) b.innerHTML = `<div class="notice">${e.code === "rate" ? "OpenDota просит подождать минуту." : "Не получилось загрузить сборку. Проверь интернет."}</div>`;
   }

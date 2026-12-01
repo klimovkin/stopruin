@@ -724,3 +724,14 @@ button.back svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-widt
 .hz-sit b{font-size:14px}.hz-sit small{display:block;color:var(--mute);font-size:12px;line-height:1.35}
 .hz-sit>span{font-size:12px;color:var(--mute);white-space:nowrap}
 #heroBuild>.hint.center{margin-top:14px}
+/* Герои: позиции и ключевые предметы */
+.hz-pos{display:flex;flex-wrap:wrap;gap:6px}
+.hz-pos span{display:inline-flex;align-items:center;gap:7px;min-height:34px;padding:0 12px 0 5px;border:1px solid var(--line);border-radius:99px;font-size:13px;font-weight:600}
+.hz-pos b{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--sunk);font-size:12px}
+.hz-pos span.me{border-color:var(--red)}
+.hz-pos span.me b{background:var(--red);color:var(--on-d,#fff)}
+.hz-pos small{color:var(--mute);font-weight:500;font-size:11px}
+.hz-core{display:flex;flex-wrap:wrap;align-items:flex-start;gap:10px 4px}
+.hz-ci{width:64px;text-align:center;font-size:11px;line-height:1.25;color:var(--ink)}
+.hz-ci .hz-cimg{width:52px;height:38px;border-radius:7px;display:block;margin:0 auto 5px}
+.hz-arrow{font-style:normal;color:var(--mute);font-size:18px;line-height:38px}
