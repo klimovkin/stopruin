@@ -1516,19 +1516,27 @@ async function renderHeroes() {
   out.innerHTML = `
     <div class="hz-search"><input id="heroQ" type="search" autocomplete="off" placeholder="Найти героя…" value="${esc(heroQuery)}"></div>
     <div class="hz-pool${heroQuery ? " q" : ""}" id="heroPool">${heroPoolHTML()}</div>
-    <div class="hz-hero">${heroImg(heroSel)}<div><b>${esc(heroName(heroSel))}</b><small>${st.n ? `Твои игры: ${st.n} · ${Math.round(st.w / st.n * 100)}% побед${st.pos ? ` · поз. ${st.pos}` : ""}` : "Ты ещё не играл на этом герое"}</small></div></div>
+    <div class="hz-hero">${heroImg(heroSel)}<div><b>${esc(heroName(heroSel))}</b><small>${st.n ? `Твои игры: ${st.n} · ${Math.round(st.w / st.n * 100)}% побед` : "Ты ещё не играл на этом герое"}</small></div></div>
     <div id="heroBuild"><div class="loading">Собираю сборку…</div></div>`;
   fillHeroBuild(heroSel, st);
 }
-function heroPositions(hero, st) {
-  const r = HEROES[hero]?.r || [], has = x => r.includes(x), p = new Set();
-  if (has("Carry")) p.add(1);
-  if (has("Nuker") && (has("Escape") || has("Carry") || has("Pusher"))) p.add(2);
-  if (has("Durable") || has("Initiator")) p.add(3);
-  if (has("Support")) { p.add(4); p.add(5); }
-  Object.keys(st.pc || {}).forEach(x => p.add(+x));
-  if (!p.size) p.add(1);
-  return [...p].sort();
+/* позиции героя по общей статистике OpenDota (на какой линии его играют), без учёта твоих игр */
+async function heroPositions(hero) {
+  const key = "lr" + hero, c = IC[key];
+  let lanes = c && Date.now() - c.ts < 7 * 864e5 ? c.d : null;
+  if (!lanes) {
+    const rows = await getJSON(`${API}/scenarios/laneRoles?hero_id=${hero}`);
+    lanes = {}; (Array.isArray(rows) ? rows : []).forEach(r => { lanes[r.lane_role] = (lanes[r.lane_role] || 0) + (+r.games || 0); });
+    IC[key] = { ts: Date.now(), d: lanes }; icSave();
+  }
+  const r = HEROES[hero]?.r || [], iC = r.indexOf("Carry"), iS = r.indexOf("Support");
+  /* герои, которых обычно играют саппортами, хотя в ролях OpenDota они числятся корами */
+  const SUP_KEYS = ["mirana", "earth_spirit", "tusk", "spirit_breaker", "nyx_assassin", "bounty_hunter", "hoodwink", "snapfire", "marci", "dark_willow", "rubick", "earthshaker", "phoenix", "techies", "skywrath_mage", "shadow_demon", "pugna"];
+  const sup = SUP_KEYS.includes(HEROES[hero]?.k) || (iS >= 0 && (iC < 0 || iS < iC));   // по главной роли: саппорт или кор
+  const map = { 1: sup ? 5 : 1, 2: 2, 3: sup ? 4 : 3 };
+  const tot = [1, 2, 3].reduce((x, l) => x + (lanes[l] || 0), 0);
+  if (!tot) return [];
+  return [1, 2, 3].map(l => ({ pos: map[l], pct: Math.round((lanes[l] || 0) / tot * 100) })).filter(x => x.pct >= 8).sort((a, b) => b.pct - a.pct);
 }
 async function fillHeroBuild(hero, st) {
   const req = ++heroReq, box = () => req === heroReq ? $("heroBuild") : null;
@@ -1552,18 +1560,19 @@ async function fillHeroBuild(hero, st) {
     /* ключевые — по порядку покупки: ботинки, затем середина игры, затем поздняя */
     const core = (boot ? [boot] : []).concat(ranked.slice(0, 5).sort((a, b) => phase[a].pi - phase[b].pi || cnt[b] - cnt[a]));
     const extra = ranked.slice(5, 11);
-    const b = box(); if (!b) return;
+    let b = box(); if (!b) return;
     if (!core.length) { b.innerHTML = `<p class="hint">OpenDota пока не знает сборок на этого героя.</p>`; return; }
     const POSN = { 1: "Керри", 2: "Мид", 3: "Оффлейн", 4: "Саппорт 4", 5: "Саппорт 5" };
-    const pos = heroPositions(hero, st);
+    let pos = []; try { pos = await heroPositions(hero); } catch (e) {}
+    if (!box()) return;
     b.innerHTML = `
       <h2 class="hz-h2">Позиции</h2>
-      <div class="hz-pos">${pos.map(n => `<span class="${st.pc?.[n] ? "me" : ""}"><b>${n}</b>${POSN[n]}${st.pc?.[n] ? `<small>ты: ${plural(st.pc[n], "игра", "игры", "игр")}</small>` : ""}</span>`).join("")}</div>
+      ${pos.length ? `<div class="hz-pos">${pos.map((x, i) => `<span class="${i ? "" : "me"}"><b>${x.pos}</b>${POSN[x.pos]}<small>${x.pct}%</small></span>`).join("")}</div>` : `<p class="hint">Нет данных о позициях.</p>`}
       <h2 class="hz-h2">Ключевые предметы</h2>
       <div class="hz-card hz-core">${core.map((k, i) => `${i ? `<i class="hz-arrow" aria-hidden="true">›</i>` : ""}<div class="hz-ci">${itemImg(k, "hz-cimg") || ""}<span>${esc(itemName(k))}</span></div>`).join("")}</div>
       ${extra.length ? `<h2 class="hz-h2">Дополнительные предметы</h2>
       <div class="hz-card hz-sits">${extra.map(k => `<div class="hz-sit">${itemImg(k, "hz-simg")}<div><b>${esc(itemName(k))}</b><small>${esc(SIT_TIPS[k] || "Собирают по ситуации")}</small></div></div>`).join("")}</div>` : ""}
-      <p class="hint center">Сборка — по свежим играм из OpenDota. Позиции — по ролям героя и твоим играм.</p>`;
+      <p class="hint center">Позиции и сборка — по свежим играм всех игроков из OpenDota.</p>`;
   } catch (e) {
     const b = box(); if (b) b.innerHTML = `<div class="notice">${e.code === "rate" ? "OpenDota просит подождать минуту." : "Не получилось загрузить сборку. Проверь интернет."}</div>`;
   }
