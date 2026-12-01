@@ -173,9 +173,9 @@ function parseAccount(s) {
 }
 
 /* ---------- вкладки ---------- */
-const TITLES = { match: "Разбор", games: "Матчи", heroes: "Герои", prog: "Прогресс", me: "Настройки" };
+const TITLES = { match: "Разбор", games: "Матчи", heroes: "Герои", lessons: "Уроки", prog: "Прогресс", me: "Настройки" };
 let listScroll = 0, prevTab = "games";
-const ORDER = ["games", "heroes", "prog"];
+const ORDER = ["games", "heroes", "lessons", "prog"];
 function show(tab, opt = {}) {
   const cur = document.querySelector(".view:not([hidden])")?.id?.slice(4);
   if (cur === "games" && tab === "match") listScroll = scrollY;
@@ -199,6 +199,7 @@ function show(tab, opt = {}) {
   if (tab === "me") renderMe();
   if (tab === "prog") renderProgress();
   if (tab === "heroes") renderHeroes();
+  if (tab === "lessons" && window.renderLessons) window.renderLessons();
   if (tab === "match") {
     if (!opt.loading) renderMatchView();
     if (!opt.fromPop) { if (history.state?.v === "match") history.replaceState({ v: "match", id: viewing }, ""); else history.pushState({ v: "match", id: viewing }, ""); }

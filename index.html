@@ -13,7 +13,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="app.css?v=54">
+<link rel="stylesheet" href="app.css?v=55">
 </head>
 <body>
 <header class="top">
@@ -68,6 +68,11 @@
     <div id="heroesOut"></div>
   </section>
 
+  <!-- УРОКИ -->
+  <section id="tab-lessons" class="view" hidden>
+    <div id="lessonsOut"></div>
+  </section>
+
   <!-- ПРОГРЕСС -->
   <section id="tab-prog" class="view" hidden>
     <div id="progOut"></div>
@@ -101,20 +106,23 @@
         <button type="button" id="importApply" class="primary" hidden>Загрузить данные</button>
       </div>
     </details>
-    <p class="hint center">#stopruin · версия 54 · данные матчей: OpenDota. Приложение не связано с Valve.</p>
+    <p class="hint center">#stopruin · версия 55 · данные матчей: OpenDota. Приложение не связано с Valve.</p>
   </section>
 </main>
 
 <nav class="tabs" aria-label="Разделы">
   <button type="button" data-tab="games" aria-current="page"><svg viewBox="0 0 24 24"><path d="M4 19V9M10 19V5M16 19v-7M21 19H3"/></svg><span>Матчи</span></button>
   <button type="button" data-tab="heroes"><svg viewBox="0 0 24 24"><path d="M12 3l7 4v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V7z"/><path d="M9 12l2 2 4-4"/></svg><span>Герои</span></button>
+  <button type="button" data-tab="lessons"><svg viewBox="0 0 24 24"><path d="M3 8l9-4 9 4-9 4z"/><path d="M7 10v5c0 1.5 2.5 3 5 3s5-1.5 5-3v-5"/><path d="M21 8v5"/></svg><span>Уроки</span></button>
   <button type="button" data-tab="prog"><svg viewBox="0 0 24 24"><path d="M4 17l5-5 4 4 7-8"/><path d="M15 8h5v5"/></svg><span>Прогресс</span></button>
 </nav>
 
 <div id="toast" class="toast" hidden></div>
 
-<script src="data.js?v=54"></script>
-<script src="app.js?v=54"></script>
-<script src="tg.js?v=54"></script>
+<script src="data.js?v=55"></script>
+<script src="lessons-data.js?v=55"></script>
+<script src="lessons.js?v=55"></script>
+<script src="app.js?v=55"></script>
+<script src="tg.js?v=55"></script>
 </body>
 </html>
