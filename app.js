@@ -1,7 +1,7 @@
 (() => {
 "use strict";
 const { ROLES, PROBLEMS, HERO_TIPS, CORE, DEFAULT_POOL, STEAM64 } = window.CC_DATA;
-const ANALYSIS_V = 6;
+const ANALYSIS_V = 8;
 const API = "https://api.opendota.com/api";
 const IMG = n => `https://cdn.cloudflare.steamstatic.com/apps/dota2/images/dota_react/heroes/${n}.png`;
 const $ = id => document.getElementById(id);
@@ -20,7 +20,7 @@ S.ui = Object.assign({}, UI_DEF, S.ui || {}); S.ui.show = Object.assign({}, S.ui
 const SHOW = [
   ["timeline", "По минутам", "Разбор матча"], ["verdict", "Итог одной фразой", "Разбор матча"], ["kpis", "Показатели", "Разбор матча"],
   ["problems", "Ошибки", "Разбор матча"], ["tips", "Советы к ошибкам", "Разбор матча"], ["goods", "Что получилось", "Разбор матча"],
-  ["goal", "Задача на следующую игру", "Разбор матча"], ["items", "Предметы и тайминги", "Разбор матча"], ["itemcmp", "Сравнение таймингов", "Разбор матча"],
+  ["goal", "Задача на следующую игру", "Разбор матча"], ["items", "Предметы и тайминги", "Разбор матча"], ["bench", "Сравнение с игроками на герое", "Разбор матча"], ["itemcmp", "Сравнение таймингов", "Разбор матча"],
   ["build", "Популярная сборка", "Разбор матча"], ["herocmp", "Сравнение с прошлыми играми на герое", "Разбор матча"], ["teams", "Составы команд", "Разбор матча"], ["note", "Заметка к игре", "Разбор матча"], ["share", "Кнопка «Поделиться»", "Разбор матча"], ["assistant", "Помощник", "Разбор матча"], ["grade", "Оценка игры (A–F)", "Разбор матча"], ["itemimg", "Картинки предметов", "Разбор матча"], ["more", "Подробнее о матче", "Разбор матча"],
   ["filters", "Фильтры", "Списки игр"], ["l_pos", "Позиция", "Списки игр"], ["l_type", "Тип игры", "Списки игр"], ["l_kda", "KDA", "Списки игр"], ["l_prob", "Главная ошибка", "Списки игр"],
   ["s_summary", "Сводка", "Вкладка «Матчи»"], ["s_repeat", "Повторяющиеся ошибки", "Вкладка «Матчи»"],
@@ -453,10 +453,35 @@ function analyze(m, p, forcePos) {
     pos, posSure: det.sure, posManual: !!forcePos, win, dur, k: p.kills, d: deaths, a: p.assists,
     tl, lh10, gpm: p.gold_per_min, xpm: p.xp_per_min, lh: p.last_hits, dn: p.denies, hd: p.hero_damage, td: p.tower_damage, stk: stacks, nw: p.net_worth, obs, sen, laneDiff, items, parsed, top, goods: goods.slice(0, 3), goal, verdict, idle, tf,
     pl: m.players.map(x => ({ h: x.hero_id, k: x.kills, d: x.deaths, a: x.assists, nw: x.net_worth, rad: !!x.isRadiant, me: x === p })),
-    probIds: probs.map(x => x.id)
+    probIds: probs.map(x => x.id), bench: benchOf(p.benchmarks)
   };
 }
 
+
+/* ---------- сравнение с игроками на этом герое (процентили OpenDota) ---------- */
+const BENCH = [
+  ["gold_per_min", "Золото в минуту", v => Math.round(v)],
+  ["xp_per_min", "Опыт в минуту", v => Math.round(v)],
+  ["last_hits_per_min", "Добивания в минуту", v => v.toFixed(1)],
+  ["hero_damage_per_min", "Урон по героям в минуту", v => Math.round(v)],
+  ["tower_damage", "Урон по башням", v => Math.round(v)],
+  ["kills_per_min", "Убийства", v => (v * 10).toFixed(1) + " за 10 мин"],
+  ["deaths_per_min", "Живучесть", v => (v * 10).toFixed(1) + " смертей за 10 мин"],   // OpenDota уже считает: выше — значит реже умираешь
+  ["assists_per_min", "Помощь в убийствах", v => (v * 10).toFixed(1) + " за 10 мин"],
+  ["hero_healing_per_min", "Лечение союзников", v => Math.round(v) + " в минуту"],
+];
+function benchOf(b) {
+  if (!b || typeof b !== "object") return null;
+  const o = {};
+  for (const [k, , , inv] of BENCH) { const x = b[k]; if (x && Number.isFinite(+x.pct)) o[k] = { raw: +x.raw || 0, p: Math.round((inv ? 1 - x.pct : x.pct) * 100) }; }
+  if (o.hero_healing_per_min && !o.hero_healing_per_min.raw) delete o.hero_healing_per_min;   // герой не лечит — строка не нужна
+  return Object.keys(o).length ? o : null;
+}
+function benchRows(bench, avg) {
+  return `<div class="bench">${BENCH.filter(([k]) => bench[k]).map(([k, t, f]) => { const x = bench[k], cls = x.p >= 60 ? "good" : x.p < 40 ? "bad" : "";
+    return `<div class="brow ${cls}"><div class="btop"><span>${esc(t)}</span><b>лучше ${x.p}%</b></div><i class="bbar"><i style="width:${Math.max(2, x.p)}%"></i></i>${avg ? "" : `<small>${esc(String(f(x.raw)))}</small>`}</div>`; }).join("")}</div>`;
+}
+const benchSum = bench => { const e = Object.entries(bench).map(([k, x]) => [BENCH.find(b => b[0] === k)[1], x.p]).sort((a, b) => b[1] - a[1]); return e.length ? `сильнее всего: ${e[0][0].toLowerCase()}` : ""; };
 /* ---------- запуск разбора ---------- */
 let lastMatch = null;
 $("linkForm").addEventListener("submit", e => { e.preventDefault(); const id = parseMatchId($("link").value); if (!id) { toast("Не нашёл номер матча в ссылке"); return; } openMatch(id); });
@@ -557,6 +582,7 @@ function renderReport(r) {
       ${on("goods") && r.goods.length ? fold("goods", "Что получилось", esc(r.goods[0].replace(/[.:—].*$/, "")), r.goods.map(g => `<p>${esc(g)}</p>`).join("")) : ""}
       ${on("timeline") && r.tl ? fold("timeline", "По минутам", nw10 != null ? `нетворс к 10:00 — ${fmtGold(nw10)}` : "", timelineHTML(r)) : ""}
       ${on("items") ? fold("items", "Предметы", itemsSum, itemsBody) : ""}
+      ${on("bench") && r.bench ? fold("bench", "Сравнение с игроками", esc(benchSum(r.bench)), `<p class="hint">Ты против всех игроков на ${esc(heroName(r.hero))} в этом матче: «лучше 60%» — ты сыграл лучше, чем 60% из них.</p>` + benchRows(r.bench)) : ""}
       ${hc ? fold("herocmp", `Твои игры на ${heroName(r.hero)}`, esc(hcSum), hc) : ""}
       ${on("teams") && r.pl ? fold("teams", "Составы", `<span class="minis">${r.pl.filter(x => x.rad !== r.pl.find(y => y.me)?.rad).map(x => heroImg(x.h)).join("")}</span>`, teamsHTML(r)) : ""}
       ${on("note") ? fold("note", "Заметка", gNote ? esc(gNote.slice(0, 40)) + (gNote.length > 40 ? "…" : "") : "добавить", `<textarea id="noteBox" class="notebox" rows="3" placeholder="Что запомнить из этой игры?">${esc(gNote)}</textarea>`) : ""}
@@ -881,6 +907,19 @@ async function sync(force) {
         }
       } catch (err) { if (err.code === "rate") { setSync("OpenDota просит подождать минуту, остальное разберу позже."); break; } }
       if (n < todo.length) await new Promise(res => setTimeout(res, 1600));
+    }
+    /* тихая дозагрузка: по 5 старых игр за раз переразбираем новой версией анализа */
+    if (todo.length < 10 && !$("syncText").textContent.startsWith("OpenDota")) {
+      const old = S.games.filter(g => g.rep && g.v !== ANALYSIS_V && !g.link && g.rep.slot != null && !todo.some(x => x.match_id === g.match_id)).slice(-5);
+      for (const g of old) {
+        if (S.account !== acc) break;
+        await new Promise(res => setTimeout(res, 1600));
+        try {
+          const m = await getJSON(API + "/matches/" + g.match_id);
+          const p = m.players?.find(pp => String(pp.account_id) === String(acc)) || m.players?.find(pp => pp.player_slot === g.rep.slot);
+          if (p && S.account === acc) storeGame(analyze(m, p, g.posManual ? g.pos : null), acc);
+        } catch (err) { break; }
+      }
     }
     lastSync = Date.now();
     const waiting = S.games.filter(g => !g.parsed && now - g.at < 2 * 86400).length;
@@ -1641,7 +1680,11 @@ async function fillHeroBuild(hero, st) {
     const POSN = { 1: "Керри", 2: "Мид", 3: "Оффлейн", 4: "Саппорт 4", 5: "Саппорт 5" };
     let pos = []; try { pos = await heroPositions(hero); } catch (e) {}
     if (!box()) return;
+    const BG = S.games.filter(g => (g.hero || g.rep?.hero) == hero && g.rep?.bench && g.mode !== 23);
+    let benchAvg = null;
+    if (BG.length) { benchAvg = {}; for (const [k] of BENCH) { const v = BG.map(g => g.rep.bench[k]?.p).filter(x => x != null); if (v.length) benchAvg[k] = { p: Math.round(v.reduce((x, y) => x + y, 0) / v.length) }; } }
     b.innerHTML = `
+      ${benchAvg ? `<h2 class="hz-h2">Ты против всех на герое</h2><div class="hz-card">${benchRows(benchAvg, true)}<p class="hint" style="margin:10px 0 0">Среднее по ${plural(BG.length, "твоей игре", "твоим играм", "твоим играм")} на герое (без турбо). «Лучше 60%» — ты играешь лучше 60% игроков на ${esc(heroName(hero))}.</p></div>` : st.n ? `<p class="hint">Сравнение с другими игроками появится после следующих разобранных игр на этом герое.</p>` : ""}
       <h2 class="hz-h2">Позиции</h2>
       ${pos.length ? `<div class="hz-pos">${pos.map((x, i) => `<span class="${i ? "" : "me"}"><b>${x.pos}</b>${POSN[x.pos]}<small>${x.pct}%</small></span>`).join("")}</div>` : `<p class="hint">Нет данных о позициях.</p>`}
       <h2 class="hz-h2">Ключевые предметы</h2>

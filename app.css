@@ -859,3 +859,15 @@ main{overflow-x:clip;touch-action:pan-y pinch-zoom}
 @keyframes inL{from{transform:translate3d(18px,0,0)}to{transform:none}}
 @keyframes inR{from{transform:translate3d(-18px,0,0)}to{transform:none}}
 .view.in-l,.view.in-r{animation-duration:.22s;animation-timing-function:cubic-bezier(.25,.8,.35,1)}
+/* ---------- сравнение с игроками (процентили) ---------- */
+.bench{display:grid;gap:12px}
+.brow .btop{display:flex;justify-content:space-between;gap:10px;font-size:14px}
+.brow .btop b{font-variant-numeric:tabular-nums;white-space:nowrap}
+.brow.good .btop b{color:var(--green)}
+.brow.bad .btop b{color:var(--bad)}
+.bbar{display:block;height:6px;border-radius:3px;background:var(--sunk);margin-top:6px;overflow:hidden;position:relative}
+.bbar::after{content:"";position:absolute;left:50%;top:0;bottom:0;width:1px;background:var(--line)}
+.bbar>i{display:block;height:100%;border-radius:3px;background:var(--mute);transition:width .5s cubic-bezier(.2,.8,.3,1)}
+.brow.good .bbar>i{background:var(--green)}
+.brow.bad .bbar>i{background:var(--bad)}
+.brow small{display:block;color:var(--mute);font-size:12px;margin-top:3px}
