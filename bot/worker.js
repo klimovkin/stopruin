@@ -169,7 +169,8 @@ async function kickGithub(env) {
     method: "POST",
     headers: { Authorization: `Bearer ${env.GH_TOKEN}`, Accept: "application/vnd.github+json", "User-Agent": "stopruin-bot", "Content-Type": "application/json" },
     body: JSON.stringify({ ref: "main" }),
-  }).catch(() => {});
+  }).then(async r => { if (r.status !== 204) console.log("github dispatch", r.status, (await r.text()).slice(0, 200)); })
+    .catch(e => console.log("github dispatch error", e.message));
 }
 
 /* ---------- итог дня (раз в час) ---------- */
